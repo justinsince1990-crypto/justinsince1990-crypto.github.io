@@ -86,6 +86,13 @@ nav button i{display:block;font-style:normal;font-size:20px;margin-bottom:2px}
 nav button.on{color:var(--saf2)}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;width:min(92vw,440px);padding:16px}
 dialog::backdrop{background:rgba(0,0,0,.6)}
+.sickbtn.on{background:var(--gold-bg);border-color:rgba(231,194,106,.5)}
+.sicknote{margin:2px 0 8px}
+.cal .c.sick{background:rgba(140,170,210,.14);border-color:rgba(140,170,210,.45)}
+.cal .c.sick .r{font-size:12px}
+.lrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.lrow:first-child{border-top:0}
+.lrow .x{min-height:32px;padding:2px 10px}
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
 .blkedit{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:6px;margin:6px 0;align-items:center}
@@ -151,6 +158,7 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
   <section id="v-japa">
     <div id="holyBanner" class="banner hide"></div>
     <div id="makeup" class="note hide"></div>
+    <div id="sickNote" class="note sicknote hide"></div>
     <div id="dayCards"></div>
     <input type="text" id="sankalpa" placeholder="🌅 Today’s sankalpa (intention), optional" style="margin:2px 0 8px">
     <div class="top">
@@ -180,7 +188,12 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
     <div class="card"><b>Om Tat Sat: meals offered</b><div class="meals" id="meals"></div></div>
     <div class="card"><b>Tulasi &amp; altar</b><div id="altarList"></div></div>
     <div class="card"><div class="verse" id="verse"></div></div>
-    <div style="text-align:center"><button class="btn s" id="editToday">Edit today’s numbers</button></div>
+    <div class="card" id="listenCard"><b>🎧 Listening log</b>
+      <div class="small">Time spent hearing scripture, classes, or audiobooks. Not counted as rounds.</div>
+      <div id="listenToday" style="margin-top:6px"></div>
+      <div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn s" id="listenAdd" type="button">➕ Add listening</button><span class="small" id="listenTot"></span></div>
+    </div>
+    <div style="text-align:center" class="row" id="todayBtns"><button class="btn s sickbtn" id="sickBtn" type="button">🤒 Mark today as sick day</button><button class="btn s" id="editToday">Edit today’s numbers</button></div>
   </section>
 
   <section id="v-plan" class="hide">
@@ -212,7 +225,7 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
     <div class="row"><button class="btn s" id="calPrev">‹</button><b id="calTitle"></b><button class="btn s" id="calNext">›</button></div>
     <div class="cal" id="cal"></div>
     <div class="small" id="calSum" style="margin-top:8px"></div>
-    <div class="small" style="margin-top:4px">Tap a day to correct it.</div>
+    <div class="small" style="margin-top:4px">Tap a day to correct it, mark a sick day, or log listening. 🤒 sick day · 🎧 listening logged.</div>
     <div style="margin-top:10px"><button class="btn s" id="mdMonth" type="button">Export month as Markdown</button></div>
     <div class="card" id="monthTotals"></div>
   </section>
@@ -223,6 +236,10 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
       <div class="small">Questions for your mentor. Saved on this phone and in backups.</div>
       <div class="row"><input type="text" id="qNew" placeholder="Add a question" style="flex:1"><button class="btn s" id="qAdd" type="button">Add</button></div>
       <div id="qList"></div>
+    </div>
+    <div class="card" id="dcCard"><b>ISKCON Disciple Course</b>
+      <div class="small">Opens the official course site (ISKCON Congregational Development Ministry) in your browser. Needs internet.</div>
+      <div class="row" style="margin:8px 0 0;justify-content:flex-start"><a class="btn s p" id="openDC" target="_blank" rel="noopener" href="https://iskconcongregation.com/courses/iskcon-disciple-course-online/">🎓 Open Disciple Course ↗</a></div>
     </div>
     <details class="card" open data-prayer="guru"><summary>1. Śrī Guru praṇāma</summary>
       <div class="mantra">oṁ ajñāna-timirāndhasya jñānāñjana-śalākayā<br>cakṣur unmīlitaṁ yena tasmai śrī-gurave namaḥ</div>
@@ -416,7 +433,7 @@ var SL = (function () {
   }
   function blankState(today) {
     return {
-      version: 5, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
+      version: 6, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
       paceLog: [], lastExport: null, backupSnooze: null,
       settings: { baseTarget: 16, vibBead: false, vibRound: true, wakeLock: true, theme: 'auto', gitaTarget: 'vedabase', gitaCustomUrl: '', pace: 'adaptive', chimeRound: false, chimeBlocks: false, notify: false, altarItems: DEFAULT_ALTAR.slice(), plans: defaultPlans(), dayTypes: { '2026-11-25': 'late', '2026-11-26': 'weekend', '2026-11-27': 'late' } },
       today: newDay(today, 16, 0),
@@ -429,7 +446,10 @@ var SL = (function () {
   function recordDay(state, t, total) {
     var items = state.settings.altarItems || [], done = items.filter(function (it) { return t.altar && t.altar[it]; }).length;
     var rec = { rounds: total, target: t.target, gita: !!t.gita, morning: t.morning, counter: t.counter, note: t.note || '', bm: t.bm || '', sankalpa: t.sankalpa || '', meals: { b: !!(t.meals && t.meals.b), l: !!(t.meals && t.meals.l), d: !!(t.meals && t.meals.d) }, override: !!t.override, altar: { done: done, of: items.length, items: items.filter(function (it) { return t.altar && t.altar[it]; }) } };
+    if (t.sick) rec.sick = true;
+    if (Array.isArray(t.listen) && t.listen.length) rec.listen = t.listen.map(function (x) { return { what: x.what, minutes: x.minutes }; });
     var existing = state.history[t.date];
+    if (existing && Array.isArray(existing.listen) && existing.listen.length && !rec.listen) rec.listen = existing.listen;
     if (existing && (existing.rounds || 0) > rec.rounds) {
       rec.rounds = existing.rounds;
       if (existing.target) rec.target = existing.target;
@@ -440,10 +460,28 @@ var SL = (function () {
     return rec;
   }
   // Non-override target for a date = base + shortfall from the immediately previous day only.
+  // v9 carry rule (documented in build-notes/README.md):
+  //   target(D) = 16 + shortfall of day D-1, where shortfall = displayed target(D-1) - rounds(D-1),
+  //   capped at 16. Only the immediately previous calendar day counts (no chaining further back).
+  //   If D-1's displayed target already included makeup, its shortfall against that displayed target
+  //   still carries once (Nov 27: 11/25 -> Nov 28 target 30). It is never added again after that.
+  //   Exceptions (carry 0): D-1 is a sick day; D-1 was a manual one-day target override;
+  //   D-1 has no record at all (the app was not opened and nothing was logged).
+  function prevDayRecord(state, date) {
+    var y = addDays(date, -1);
+    if (state.today && state.today.date === y) { var t = state.today; return { rounds: totalRounds(t), target: t.target, override: !!t.override, sick: !!t.sick }; }
+    return state.history[y] || null;
+  }
+  function carryInfo(state, date) {
+    var base = (state.settings && state.settings.baseTarget) || 16, prev = prevDayRecord(state, date);
+    if (!prev) return { carry: 0, reason: 'no-record' };
+    if (prev.sick) return { carry: 0, reason: 'sick' };
+    if (prev.override) return { carry: 0, reason: 'override' };
+    return { carry: computeCarry(prev.target, prev.rounds, base), reason: 'shortfall' };
+  }
   function expectedTarget(state, date) {
-    var base = (state.settings && state.settings.baseTarget) || 16, prev = state.history[addDays(date, -1)];
-    if (!prev || prev.override) return base;
-    return base + computeCarry(prev.target, prev.rounds, base);
+    var base = (state.settings && state.settings.baseTarget) || 16;
+    return base + carryInfo(state, date).carry;
   }
   // Repair today's target from yesterday's history (does not touch override days). Safe to run every load.
   function syncTodayCarry(state) {
@@ -460,20 +498,30 @@ var SL = (function () {
     if (!t || t.date === todayKey) return false;
     if (daysBetween(t.date, todayKey) < 0) return false; // clock went backwards: leave data alone
     var total = totalRounds(t);
-    var rec = recordDay(state, t, total);
-    var gap = daysBetween(t.date, todayKey);
-    // Carry only from the immediate previous day (never walk further back). A one-day target override never carries.
-    var carry = (gap === 1 && !t.override && !rec.override) ? computeCarry(rec.target, rec.rounds, base) : 0;
-    state.today = newDay(todayKey, base, carry);
+    recordDay(state, t, total);
+    var nd = newDay(todayKey, base, 0);
+    var pre = state.history[todayKey];
+    if (pre && pre.sick) nd.sick = true;
+    if (pre && Array.isArray(pre.listen) && pre.listen.length) nd.listen = pre.listen.map(function (x) { return { what: x.what, minutes: x.minutes }; });
+    state.today = nd;
+    // v9: carry from the immediately previous calendar day in History, even if the app was closed for
+    // several days (older versions required gap === 1 and dropped the carry).
+    syncTodayCarry(state);
     return true;
   }
   function isComplete(h) { return h && h.target > 0 && h.rounds >= h.target; }
   // Consecutive complete days ending today (if complete) or yesterday.
+  // Sick days neither count nor break the streak: they are skipped.
   function streak(history, today) {
-    var n = 0, k = today && isComplete({ rounds: totalRounds(today), target: today.target }) ? today.date : null;
-    var cur = today ? addDays(today.date, -1) : null;
-    if (k) n = 1;
-    while (cur && isComplete(history[cur])) { n++; cur = addDays(cur, -1); }
+    var n = 0, cur = today ? today.date : null, guard = 0;
+    if (today && isComplete({ rounds: totalRounds(today), target: today.target })) n = 1;
+    if (cur) cur = addDays(cur, -1);
+    while (cur && guard++ < 5000) {
+      var r = history[cur];
+      if (r && r.sick) { cur = addDays(cur, -1); continue; }
+      if (isComplete(r)) { n++; cur = addDays(cur, -1); continue; }
+      break;
+    }
     return n;
   }
   function defaultPlans() {
@@ -588,8 +636,9 @@ var SL = (function () {
     if (s.today) { if (!Array.isArray(s.today.rounds)) s.today.rounds = []; if (s.today.curStart === undefined) s.today.curStart = null; if (!s.today.altar || typeof s.today.altar !== 'object') s.today.altar = {}; if (typeof s.today.note !== 'string') s.today.note = ''; if (typeof s.today.bm !== 'string') s.today.bm = ''; if (!s.today.meals || typeof s.today.meals !== 'object') s.today.meals = {}; if (typeof s.today.sankalpa !== 'string') s.today.sankalpa = ''; if (typeof s.today.override !== 'boolean') s.today.override = false; }
     applyKartikBackfill(s);
     applyKartikBackfillV2(s);
+    applySickBackfill(s);
     syncTodayCarry(s);
-    if (!s.version || s.version < 5) s.version = 5;
+    if (!s.version || s.version < 6) s.version = 6;
     return s;
   }
   // ---- v2: round timing ----
@@ -760,12 +809,13 @@ var SL = (function () {
     return d;
   }
   function stats(history, today, ekadashiDates) {
-    var d = allDays(history, today), keys = Object.keys(d).sort(), life = 0, longest = 0, run = 0, prev = null, months = {}, first16 = null;
+    var d = allDays(history, today), keys = Object.keys(d).sort(), life = 0, longest = 0, run = 0, prev = null, bridge = null, months = {}, first16 = null;
     keys.forEach(function (k) {
       var r = d[k]; life += r.rounds || 0; months[k.slice(0, 7)] = (months[k.slice(0, 7)] || 0) + (r.rounds || 0);
       if (!first16 && r.rounds >= 16) first16 = k;
-      if (isComplete(r)) { run = (prev && daysBetween(prev, k) === 1 && run > 0) ? run + 1 : 1; } else run = 0;
-      if (run > longest) longest = run; prev = k;
+      if (r.sick && !isComplete(r)) { bridge = addDays(k, 1); return; } // sick day: skipped, streak carries across it
+      if (isComplete(r)) { run = (prev && (daysBetween(prev, k) === 1 || bridge === k) && run > 0) ? run + 1 : 1; } else run = 0;
+      if (run > longest) longest = run; prev = k; bridge = null;
     });
     var kartik = sumRounds(d, '2026-10-26', '2026-11-24'), kDays = 0;
     for (var k = '2026-10-26'; k <= '2026-11-24'; k = addDays(k, 1)) if (d[k] && d[k].rounds > 0) kDays++;
@@ -817,7 +867,69 @@ var SL = (function () {
     var s = Math.floor(sec), m = Math.floor(s / 60);
     return m + ':' + pad(s % 60);
   }
-  return { BEADS: BEADS, dateKey: dateKey, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, dayType: dayType, toMin: toMin, fmt12: fmt12, blockStatus: blockStatus, nextHoly: nextHoly, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, paceStats: paceStats, paceMs: paceMs, norm: norm, slowDown: slowDown, curElapsed: curElapsed, eta: eta, fmtDur: fmtDur, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, monthMarkdown: monthMarkdown, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
+  // ---- v9: sick days ----
+  var SICK_BACKFILL = ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'];
+  function isSick(state, k) {
+    if (state.today && state.today.date === k && state.today.sick) return true;
+    return !!(state.history[k] && state.history[k].sick);
+  }
+  // Mark / unmark a day (today or a past day). Never changes rounds or targets.
+  function setSick(state, k, on) {
+    if (state.today && state.today.date === k) {
+      if (on) state.today.sick = true; else delete state.today.sick;
+      if (!on && state.history[k]) delete state.history[k].sick;
+    }
+    else if (k < state.today.date) {
+      var r = state.history[k];
+      if (!r) { if (!on) return false; r = state.history[k] = { rounds: 0, target: (state.settings && state.settings.baseTarget) || 16 }; }
+      if (on) r.sick = true; else delete r.sick;
+    } else return false;
+    if (!state.today.override) syncTodayCarry(state);
+    return true;
+  }
+  // One-time: Justin's flu, Dec 2-8, 2026. Adds sick: true only; keeps any rounds already logged.
+  function applySickBackfill(s) {
+    s.migrations = s.migrations || {};
+    if (s.migrations.sickBackfillV9) return false;
+    var base = (s.settings && s.settings.baseTarget) || 16;
+    SICK_BACKFILL.forEach(function (k) {
+      if (s.today && s.today.date === k) s.today.sick = true;
+      var r = s.history[k];
+      if (!r) r = s.history[k] = { rounds: 0, target: base };
+      r.sick = true;
+    });
+    s.migrations.sickBackfillV9 = true;
+    return true;
+  }
+  // ---- v9: listening log (hearing scripture). Never counted as rounds. ----
+  function listenList(state, k) {
+    var r = (state.today && state.today.date === k) ? state.today : state.history[k];
+    if (r && Array.isArray(r.listen) && r.listen.length) return r.listen;
+    if (state.today && state.today.date === k && state.history[k] && Array.isArray(state.history[k].listen)) return state.history[k].listen;
+    return [];
+  }
+  function addListen(state, k, what, minutes) {
+    what = String(what || '').trim().slice(0, 120);
+    minutes = Math.round(+minutes || 0);
+    if (!what && minutes <= 0) return false;
+    var r;
+    if (state.today && state.today.date === k) r = state.today;
+    else if (k < state.today.date) { r = state.history[k]; if (!r) r = state.history[k] = { rounds: 0, target: (state.settings && state.settings.baseTarget) || 16 }; }
+    else return false;
+    if (!Array.isArray(r.listen)) r.listen = [];
+    r.listen.push({ what: what || 'Hearing', minutes: Math.max(0, minutes) });
+    return true;
+  }
+  function removeListen(state, k, i) {
+    var r = (state.today && state.today.date === k) ? state.today : state.history[k];
+    if (!r || !Array.isArray(r.listen) || i < 0 || i >= r.listen.length) return false;
+    r.listen.splice(i, 1);
+    return true;
+  }
+  function listenMinutes(list) { return (list || []).reduce(function (a, x) { return a + (+x.minutes || 0); }, 0); }
+  function fmtMinutes(m) { m = Math.round(m || 0); var h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min'; }
+
+  return { BEADS: BEADS, dateKey: dateKey, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, dayType: dayType, toMin: toMin, fmt12: fmt12, blockStatus: blockStatus, nextHoly: nextHoly, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, paceStats: paceStats, paceMs: paceMs, norm: norm, slowDown: slowDown, curElapsed: curElapsed, eta: eta, fmtDur: fmtDur, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, carryInfo: carryInfo, isSick: isSick, setSick: setSick, applySickBackfill: applySickBackfill, listenList: listenList, addListen: addListen, removeListen: removeListen, listenMinutes: listenMinutes, fmtMinutes: fmtMinutes, monthMarkdown: monthMarkdown, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
 
@@ -839,7 +951,7 @@ function todayKey(){return SL.dateKey(new Date())}
 function nice(k){var p=k.split('-');return WD[SL.weekday(k)]+' '+MONTHS[+p[1]-1]+' '+(+p[2])}
 function load(){
   try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
-  if(!SL.validImport(S)){S=SL.blankState(todayKey());S.history=SL.seedHistory();}
+  if(!SL.validImport(S)){S=SL.blankState(todayKey());S.history=SL.seedHistory();SL.migrate(S)}
   else SL.migrate(S);
   if(!S.holy) S.holy=BUNDLED_HOLY.slice();
   if(!S.settings.plans) S.settings.plans=SL.defaultPlans();
@@ -883,7 +995,7 @@ function renderJapa(){
   if(document.activeElement!==$('bookmark'))$('bookmark').value=S.bookmark||'';
   if(document.activeElement!==$('studyNote'))$('studyNote').value=t.note||'';
   $('lastRead').textContent=S.bookmark?'Last read: '+S.bookmark:'No bookmark yet';
-  renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();
+  renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();renderListenToday();renderSickNote();
 }
 /* ---------- v4: today extras ---------- */
 function renderToday4(){
@@ -1121,9 +1233,13 @@ function renderHist(){
   WD.forEach(function(w){h+='<div class="h">'+w[0]+'</div>'});
   for(var i=0;i<start;i++)h+='<div class="c empty"></div>';
   for(var d=1;d<=dim;d++){var k=calMonth+'-'+(d<10?'0':'')+d,r=dayRec(k),cls='c';
-    if(r){cls+=SL.isComplete(r)?' full':' part';sum+=r.rounds;if(SL.isComplete(r))full++}
+    var sick=SL.isSick(S,k);
+    if(r&&!sick){cls+=SL.isComplete(r)?' full':' part';sum+=r.rounds;if(SL.isComplete(r))full++}
+    if(r&&sick)sum+=r.rounds||0;
+    if(sick)cls+=' sick';
+    var lis=SL.listenList(S,k).length?' 🎧':'';
     if(k===S.today.date)cls+=' today';
-    h+='<button type="button" class="'+cls+'" data-k="'+k+'"><span class="dn">'+d+'</span><span class="r">'+(r?r.rounds+'/'+r.target:'')+'</span></button>'}
+    h+='<button type="button" class="'+cls+'" data-k="'+k+'"><span class="dn">'+d+'</span><span class="r">'+(r?r.rounds+'/'+r.target:'')+(sick?'🤒':'')+lis+'</span></button>'}
   $('cal').innerHTML=h;
   $('calSum').textContent=sum?sum+' rounds this month · '+full+' full day'+(full===1?'':'s'):'Nothing logged this month yet.';
 }
@@ -1161,6 +1277,29 @@ function show(v){
   renderAll();window.scrollTo(0,0);
 }
 
+  function listenEditorHtml(k){
+    var L=SL.listenList(S,k),h='<div style="margin-top:8px"><b>🎧 Listening</b>';
+    h+=L.map(function(x,i){return '<div class="lrow"><span style="flex:1">'+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span><label class="small"><input type="checkbox" data-lrm="'+i+'"> remove</label></div>'}).join('');
+    h+='<label class="f" style="margin-top:6px"><span>Add listening (optional)</span><input type="text" id="lWhat" placeholder="e.g. Bhagavatam audiobook, Canto 1"></label>'+
+      '<label class="f"><span>Minutes</span><input type="number" min="0" id="lMin" inputmode="numeric" placeholder="45"></label></div>';
+    return h}
+  function applyListenEditor(f,k){
+    var rm=[].slice.call(f.querySelectorAll('[data-lrm]')).filter(function(c){return c.checked}).map(function(c){return +c.dataset.lrm}).sort(function(a,b){return b-a});
+    rm.forEach(function(i){SL.removeListen(S,k,i)});
+    var w=f.querySelector('#lWhat'),m=f.querySelector('#lMin');
+    var what=w?w.value.trim():'',min=m?parseInt(m.value,10):0;if(isNaN(min)||min<0)min=0;
+    if(what||min>0)SL.addListen(S,k,what,min)}
+  function renderListenToday(){
+    var k=S.today.date,L=SL.listenList(S,k),box=$('listenToday');if(!box)return;
+    box.innerHTML=L.length?L.map(function(x){return '<div class="lrow"><span style="flex:1">🎧 '+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span></div>'}).join(''):'<div class="small">Nothing logged today yet.</div>';
+    var tot=SL.listenMinutes(L);$('listenTot').textContent=tot?'Today: '+SL.fmtMinutes(tot):'';
+    var sb=$('sickBtn');if(sb){var on=!!S.today.sick;sb.classList.toggle('on',on);sb.textContent=on?'🤒 Sick day, rest · tap to undo':'🤒 Mark today as sick day'}
+  }
+function renderSickNote(){
+  var t=S.today,el=$('sickNote');
+  if(!el)return;
+  if(t.sick){el.innerHTML='🤒 <b>Sick day, rest.</b> Missed rounds won’t carry to tomorrow, and your streak is kept.';el.classList.remove('hide')}
+  else el.classList.add('hide')}
 function bind(){
   $('pad').addEventListener('pointerdown',function(e){e.preventDefault();tap(e)});
   $('pad').addEventListener('contextmenu',function(e){e.preventDefault()});
@@ -1178,6 +1317,10 @@ function bind(){
     function shown(){$('impText').value=line;toast('Copy failed. The line is in Settings › Backup')}
     if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(line).then(function(){toast('Copied for Obsidian')},shown);else shown()};
   $('mdMonth').onclick=function(){var m=calMonth||S.today.date.slice(0,7);shareOrDownload('japa-'+m+'.md',SL.monthMarkdown(S.history,S.today,m),'text/markdown','Japa '+m,function(){toast('Markdown ready')})};$('bookmark').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBm();this.blur()}});
+  $('listenAdd').onclick=function(){var k=S.today.date;
+    dialog('<b>🎧 Listening · '+nice(k)+'</b>'+listenEditorHtml(k),function(f){applyListenEditor(f,k);save();renderAll();toast('Listening log saved')})};
+  $('sickBtn').onclick=function(){var on=!S.today.sick;SL.setSick(S,S.today.date,on);save();renderAll();
+    toast(on?'Sick day marked. Rest well 🙏 No makeup carries to tomorrow.':'Sick day unmarked')};
   $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc;t.curStart=null}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;save();renderAll();toast('Today updated')})};
   document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});
   $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;var t=b.dataset.t;if(t==='auto')delete S.settings.dayTypes[S.today.date];else S.settings.dayTypes[S.today.date]=t;save();renderAll();scheduleNotifs()};
@@ -1187,7 +1330,15 @@ function bind(){
     if(k===S.today.date){$('editToday').click();return}
     if(k>S.today.date){toast('That day hasn’t come yet');return}
     var r=S.history[k]||{rounds:0,target:S.settings.baseTarget};
-    dialog('<b>'+nice(k)+'</b>'+numField('hR','Rounds chanted',r.rounds)+numField('hT','Target',r.target)+'<label class="chk"><input type="checkbox" id="hClr"> Clear this day</label>',function(f){if(f.querySelector('#hClr').checked)delete S.history[k];else S.history[k]=Object.assign({},r,{rounds:intVal(f,'hR',r.rounds),target:Math.max(1,intVal(f,'hT',r.target))});if(k===SL.addDays(S.today.date,-1)&&!S.today.override)SL.syncTodayCarry(S);save();renderAll()})};
+    dialog('<b>'+nice(k)+'</b>'+numField('hR','Rounds chanted',r.rounds)+numField('hT','Target',r.target)+
+      '<label class="chk"><input type="checkbox" id="hSick"'+(r.sick?' checked':'')+'> 🤒 Sick day, rest <span class="small">(no makeup carries to the next day; streak kept)</span></label>'+
+      listenEditorHtml(k)+
+      '<label class="chk"><input type="checkbox" id="hClr"> Clear this day</label>',function(f){
+      if(f.querySelector('#hClr').checked){delete S.history[k];save();renderAll();return}
+      S.history[k]=Object.assign({},r,{rounds:intVal(f,'hR',r.rounds),target:Math.max(1,intVal(f,'hT',r.target))});
+      SL.setSick(S,k,f.querySelector('#hSick').checked);
+      applyListenEditor(f,k);
+      if(k===SL.addDays(S.today.date,-1)&&!S.today.override)SL.syncTodayCarry(S);save();renderAll()})};
   $('sBase').onchange=function(){var v=parseInt(this.value,10);if(v>0){var d=v-S.settings.baseTarget;S.settings.baseTarget=v;S.today.target=Math.max(1,S.today.target+d);save();renderAll()}};
   $('sVibBead').onchange=function(){S.settings.vibBead=this.checked;save();if(this.checked)vib(12)};
   $('sVibRound').onchange=function(){S.settings.vibRound=this.checked;save();if(this.checked)vib([180,90,180])};

@@ -1,0 +1,230 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection sadhanaProfiles (ID: {userId} == request.auth.uid) -> fields:
+//   ownerId: string (required, immutable, == userId), baseTarget: int (1..64),
+//   theme: string (auto|day|dusk|oled), showPhonetics: bool, tapGuard: bool,
+//   vibBead: bool, vibRound: bool, wakeLock: bool, chimeRound: bool, chimeBlocks: bool,
+//   notify: bool, gitaTarget: string (vedabase|readera|custom), gitaCustomUrl: string (<= 500),
+//   bookmark: string (<= 40), altarItems: list (<= 30), plansJson: string (<= 20000),
+//   dayTypesJson: string (<= 10000), holyJson: string (<= 30000), audioSpeedsJson: string (<= 2000),
+//   mentors: map { anjanaPhone: string (<= 30), rajPhone: string (<= 30) },
+//   recentListening: list (<= 8), lastExport: string (<= 20), backupSnooze: string (<= 20),
+//   updatedAt: int (> 0).
+// - Collection dailyLogs (ID: {uid}_{YYYY-MM-DD}) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid), date: string (YYYY-MM-DD, immutable),
+//   morning: int (0..256), counter: int (0..30000), rounds: int (0..256), carry: int (0..64),
+//   target: int (1..128), override: bool, sick: bool, fastBroken: bool, gita: bool,
+//   bm: string (<= 40), note: string (<= 1000), sankalpa: string (<= 300),
+//   meals: map { b: bool, l: bool, d: bool }, altar: list (<= 30), listen: list (<= 40),
+//   updatedAt: int (> 0).
+// - Collection mentorQuestions (ID: auto/client ID) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid), text: string (1..500),
+//   mentor: string (anjana|raj|both), done: bool, added: string (YYYY-MM-DD, immutable),
+//   updatedAt: int (> 0).
+// - Collection discipleProgress (ID: {userId} == request.auth.uid) -> fields:
+//   ownerId: string (required, immutable, == userId), theme: string (auto|day|dusk|oled),
+//   stateJson: string (<= 100000), updatedAt: int (> 0).
+//
+// Access Matrix:
+// - sadhanaProfiles/{userId} -> get: owner (userId); list: denied; create/update/delete: owner (userId, ownerId immutable).
+// - dailyLogs/{docId} -> get/list: owner (resource.data.ownerId == request.auth.uid); create: authenticated owner with deterministic docId {uid}_{date}; update: owner (ownerId, date immutable); delete: owner.
+// - mentorQuestions/{docId} -> get/list: owner (resource.data.ownerId == request.auth.uid); create: authenticated owner; update: owner (ownerId, added immutable); delete: owner.
+// - discipleProgress/{userId} -> get: owner (userId); list: denied; create/update/delete: owner (userId, ownerId immutable).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isDateKey(v) {
+      return v is string && v.size() == 10 && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isTheme(v) {
+      return v is string && v in ['auto', 'day', 'dusk', 'oled'];
+    }
+
+    function isValidMentors(m) {
+      return m is map
+        && m.keys().hasAll(['anjanaPhone', 'rajPhone'])
+        && m.keys().hasOnly(['anjanaPhone', 'rajPhone'])
+        && m.anjanaPhone is string && m.anjanaPhone.size() <= 30
+        && m.rajPhone is string && m.rajPhone.size() <= 30;
+    }
+
+    function isValidMeals(m) {
+      return m is map
+        && m.keys().hasAll(['b', 'l', 'd'])
+        && m.keys().hasOnly(['b', 'l', 'd'])
+        && m.b is bool && m.l is bool && m.d is bool;
+    }
+
+    function isValidSadhanaProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'baseTarget', 'theme', 'showPhonetics', 'tapGuard',
+          'vibBead', 'vibRound', 'wakeLock', 'chimeRound', 'chimeBlocks',
+          'notify', 'gitaTarget', 'gitaCustomUrl', 'bookmark', 'altarItems',
+          'plansJson', 'dayTypesJson', 'holyJson', 'audioSpeedsJson',
+          'mentors', 'recentListening', 'lastExport', 'backupSnooze', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'baseTarget', 'theme', 'showPhonetics', 'tapGuard',
+          'vibBead', 'vibRound', 'wakeLock', 'chimeRound', 'chimeBlocks',
+          'notify', 'gitaTarget', 'gitaCustomUrl', 'bookmark', 'altarItems',
+          'plansJson', 'dayTypesJson', 'holyJson', 'audioSpeedsJson',
+          'mentors', 'recentListening', 'lastExport', 'backupSnooze', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.baseTarget is int && data.baseTarget >= 1 && data.baseTarget <= 64
+        && isTheme(data.theme)
+        && data.showPhonetics is bool
+        && data.tapGuard is bool
+        && data.vibBead is bool
+        && data.vibRound is bool
+        && data.wakeLock is bool
+        && data.chimeRound is bool
+        && data.chimeBlocks is bool
+        && data.notify is bool
+        && data.gitaTarget is string && data.gitaTarget in ['vedabase', 'readera', 'custom']
+        && data.gitaCustomUrl is string && data.gitaCustomUrl.size() <= 500
+        && data.bookmark is string && data.bookmark.size() <= 40
+        && data.altarItems is list && data.altarItems.size() <= 30
+        && data.plansJson is string && data.plansJson.size() <= 20000
+        && data.dayTypesJson is string && data.dayTypesJson.size() <= 10000
+        && data.holyJson is string && data.holyJson.size() <= 30000
+        && data.audioSpeedsJson is string && data.audioSpeedsJson.size() <= 2000
+        && isValidMentors(data.mentors)
+        && data.recentListening is list && data.recentListening.size() <= 8
+        && data.lastExport is string && data.lastExport.size() <= 20
+        && data.backupSnooze is string && data.backupSnooze.size() <= 20
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidDailyLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'date', 'morning', 'counter', 'rounds', 'carry', 'target',
+          'override', 'sick', 'fastBroken', 'gita', 'bm', 'note', 'sankalpa',
+          'meals', 'altar', 'listen', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'date', 'morning', 'counter', 'rounds', 'carry', 'target',
+          'override', 'sick', 'fastBroken', 'gita', 'bm', 'note', 'sankalpa',
+          'meals', 'altar', 'listen', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isDateKey(data.date)
+        && data.morning is int && data.morning >= 0 && data.morning <= 256
+        && data.counter is int && data.counter >= 0 && data.counter <= 30000
+        && data.rounds is int && data.rounds >= 0 && data.rounds <= 256
+        && data.carry is int && data.carry >= 0 && data.carry <= 64
+        && data.target is int && data.target >= 1 && data.target <= 128
+        && data.override is bool
+        && data.sick is bool
+        && data.fastBroken is bool
+        && data.gita is bool
+        && data.bm is string && data.bm.size() <= 40
+        && data.note is string && data.note.size() <= 1000
+        && data.sankalpa is string && data.sankalpa.size() <= 300
+        && isValidMeals(data.meals)
+        && data.altar is list && data.altar.size() <= 30
+        && data.listen is list && data.listen.size() <= 40
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidMentorQuestion(data) {
+      return data.keys().hasAll(['ownerId', 'text', 'mentor', 'done', 'added', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'text', 'mentor', 'done', 'added', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.mentor is string && data.mentor in ['anjana', 'raj', 'both']
+        && data.done is bool
+        && isDateKey(data.added)
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidDiscipleProgress(data) {
+      return data.keys().hasAll(['ownerId', 'theme', 'stateJson', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'theme', 'stateJson', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isTheme(data.theme)
+        && data.stateJson is string && data.stateJson.size() <= 100000
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isOwnDailyLogId(docId) {
+      return isAuthenticated()
+        && docId.size() == request.auth.uid.size() + 11
+        && docId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_')
+        && isDateKey(docId[request.auth.uid.size() + 1:docId.size()]);
+    }
+
+    match /sadhanaProfiles/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidSadhanaProfile(request.resource.data)
+        && request.resource.data.ownerId == userId;
+      allow update: if isOwner(userId)
+        && resource.data.ownerId == userId
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSadhanaProfile(request.resource.data);
+      allow delete: if isOwner(userId)
+        && (resource == null || resource.data.ownerId == userId);
+    }
+
+    match /dailyLogs/{docId} {
+      allow get: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnDailyLogId(docId)));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidDailyLog(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == (request.auth.uid + '_' + request.resource.data.date);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'date'])
+        && isValidDailyLog(request.resource.data);
+      allow delete: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnDailyLogId(docId)));
+    }
+
+    match /mentorQuestions/{docId} {
+      allow get: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidMentorQuestion(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'added'])
+        && isValidMentorQuestion(request.resource.data);
+      allow delete: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /discipleProgress/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidDiscipleProgress(request.resource.data)
+        && request.resource.data.ownerId == userId;
+      allow update: if isOwner(userId)
+        && resource.data.ownerId == userId
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidDiscipleProgress(request.resource.data);
+      allow delete: if isOwner(userId)
+        && (resource == null || resource.data.ownerId == userId);
+    }
+  }
+}

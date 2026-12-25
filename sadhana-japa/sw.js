@@ -1,7 +1,7 @@
 /* Sadhana Japa service worker: cache-first, fully offline. No network calls beyond its own files. */
-var CACHE = 'sadhana-japa-v9';
+var CACHE = 'sadhana-japa-v11';
 var LEGACY = 'sadhana-japa-v1'; // v1 pages have no update prompt, so they are upgraded automatically
-var FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+var FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', '../shared/cloud-sync.js'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); })
     .then(function () { return caches.has(LEGACY); })

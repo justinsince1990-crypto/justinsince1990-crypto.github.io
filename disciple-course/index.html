@@ -60,9 +60,19 @@ ol.lin li{margin:2px 0}
 <body>
 <button class="upd hide" id="updBar">Updated, tap to refresh</button>
 <header>
-  <h1>Disciple Course Study</h1>
-  <button class="themeBtn" type="button" id="themeBtn">Theme</button>
+  <div class="row" style="gap:8px">
+    <a class="themeBtn" href="../sadhana-japa/" style="text-decoration:none">← Japa</a>
+    <h1>Disciple Course Study</h1>
+  </div>
+  <div class="row" style="gap:6px">
+    <button class="themeBtn" type="button" id="authBtn">Sign in</button>
+    <button class="themeBtn" type="button" id="themeBtn">Theme</button>
+  </div>
 </header>
+<div id="authFallback" class="card hide" role="alert">
+  <p><b>Sign in to sync across devices:</b> <span id="authFallbackMsg">Open this app in your browser to sign in with Google.</span></p>
+  <div class="row"><a class="btn p" id="authOpenLink" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open in Browser to Sign In</a><button class="btn" type="button" id="authFallbackClose">Dismiss</button></div>
+</div>
 <div class="row">
   <button class="btn p" type="button" id="openCourse">Open Course on iskconcongregation.com</button>
 </div>
@@ -76,22 +86,82 @@ ol.lin li{margin:2px 0}
   <button type="button" data-tab="settings">Settings</button>
 </nav>
 <div class="toast" id="toast"></div>
+<script src="../shared/cloud-sync.js"></script>
 <script src="data.js"></script>
 <script src="logic.js"></script>
 <script>
 
-var tab = 'study', lessonId = 'l2', S, quizFilter = 'adaptive', quizList = [], quizIndex = 0, quizSelected = null, quizDone = false, quizSession = {correct:0,total:0}, flipped = false, cardPass = [], cardIndex = 0, termQuery = '', noteTimer, toastTimer;
+var Cloud = window.SadhanaCloud || null;
+var tab = 'study', lessonId = 'l2', S = DC.blankState(), quizFilter = 'adaptive', quizList = [], quizIndex = 0, quizSelected = null, quizDone = false, quizSession = {correct:0,total:0}, flipped = false, cardPass = [], cardIndex = 0, termQuery = '', noteTimer, toastTimer, unsubDisciple = null;
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 function toast(msg){ var el=$('toast'); el.textContent=msg; el.style.opacity='1'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){ el.style.opacity='0'; }, 2200); }
-function load(){
-  var raw=null;
-  try{ raw=JSON.parse(localStorage.getItem(DC.KEY)); }catch(e){ raw=null; }
-  S = DC.migrate(raw);
-  save();
+function setAuthUi(label){
+  var b=$('authBtn'), u=Cloud && Cloud.currentUser;
+  if(b) b.textContent = label || (u ? (u.displayName ? u.displayName.split(' ')[0] : 'Synced') : 'Sign in');
 }
-function save(){ try{ localStorage.setItem(DC.KEY, JSON.stringify(S)); }catch(e){ toast('Could not save. Please export a backup.'); } }
+function showAuthFallback(msg, url){
+  var box=$('authFallback'); if(!box) return;
+  $('authFallbackMsg').textContent = msg || 'Open this app in your browser to sign in with Google.';
+  $('authOpenLink').href = url || (Cloud ? Cloud.getStandaloneUrl() : window.location.href);
+  box.classList.remove('hide');
+}
+function ensureAuth(){
+  if(!Cloud) return Promise.resolve(null);
+  if(Cloud.currentUser) return Promise.resolve(Cloud.currentUser);
+  if(Cloud.isEmbedded()){
+    showAuthFallback('Embedded previews block sign-in popups. Open in your browser to sign in with Google.', Cloud.getStandaloneUrl());
+    return Promise.resolve(null);
+  }
+  setAuthUi('Signing in…');
+  return Cloud.ensureSignedIn().then(function(u){
+    $('authFallback').classList.add('hide');
+    setAuthUi();
+    return u;
+  }).catch(function(err){
+    setAuthUi('Sign in');
+    if(err && err.needsStandaloneBrowser) showAuthFallback('Open in your browser to sign in with Google.', err.standaloneUrl);
+    else toast('Sign-in cancelled');
+    return null;
+  });
+}
+function save(){
+  return ensureAuth().then(function(u){
+    if(!u) return false;
+    setAuthUi('Syncing…');
+    return Cloud.saveDisciple(S.theme, S).then(function(){ setAuthUi(); return true; }).catch(function(err){
+      setAuthUi();
+      if(err && err.needsStandaloneBrowser) showAuthFallback('Open in your browser to sign in with Google.', err.standaloneUrl);
+      else toast('Could not sync right now.');
+      return false;
+    });
+  });
+}
+function attachCloud(){
+  if(!Cloud) return;
+  Cloud.watchAuth(function(user){
+    if(unsubDisciple){ unsubDisciple(); unsubDisciple = null; }
+    if(!user){
+      S = DC.blankState();
+      setAuthUi('Sign in');
+      render();
+      return;
+    }
+    $('authFallback').classList.add('hide');
+    setAuthUi('Syncing…');
+    unsubDisciple = Cloud.subscribeDisciple(user, {
+      onState: function(data){
+        if(data && data.stateJson){
+          try{ S = DC.migrate(JSON.parse(data.stateJson)); }catch(e){}
+        }
+        setAuthUi();
+        render();
+      },
+      onError: function(){ setAuthUi(); toast('Could not sync study progress.'); }
+    });
+  });
+}
 function hourNow(){ return new Date().getHours(); }
 function applyTheme(){
   var th=DC.resolveTheme(S.theme, hourNow());
@@ -103,7 +173,8 @@ function applyTheme(){
 function cycleTheme(){
   var order=['auto','day','dusk','oled'];
   S.theme=order[(order.indexOf(S.theme)+1)%order.length];
-  save(); applyTheme();
+  applyTheme();
+  if(Cloud && Cloud.currentUser) save();
 }
 function lessonIds(){ return COURSE.lessons.map(function(l){ return l.id; }); }
 function lessonById(id){ return COURSE.lessons.filter(function(l){ return l.id===id; })[0] || COURSE.lessons[1]; }
@@ -132,7 +203,7 @@ function renderStudy(){
   COURSE.lessons.forEach(function(l){
     html+='<label class="chk"><input type="checkbox" data-progress="'+esc(l.id)+'" '+(S.progress[l.id]?'checked':'')+'><span><b>'+esc(l.label)+'</b><div class="small">'+esc(COURSE.units[l.unit]||'')+'</div></span></label>';
   });
-  html+='<p class="small">Tick a lesson when you have finished it on the official course site. This stays on this phone until you export a backup.</p></section>';
+  html+='<p class="small">Tick a lesson when you have finished it on the official course site. Progress syncs to your account across devices.</p></section>';
 
   html+='<section class="card"><h2>Adaptive study queue</h2><p class="small">Needs Review and unreviewed topics stay at the top, starting with Unit One.</p>';
   (focus.length?focus:queue.slice(0,6)).forEach(function(t){
@@ -156,8 +227,8 @@ function renderStudy(){
       html+='<div class="qitem"><div>'+esc(t.title)+'</div>'+confButtons(id)+'</div>';
     });
   }
-  html+='<h3>My takeaways</h3><p class="small">Write only in your own words. Do not paste course or book wording.</p><textarea id="noteBox" placeholder="What I understood...">'+(S.notes[lesson.id]||'')+'</textarea>';
-  html+='<h3>Questions for Anjana</h3><textarea id="anjanaBox" placeholder="Questions to ask my mentor...">'+(S.anjana[lesson.id]||'')+'</textarea>';
+  html+='<h3>My takeaways</h3><p class="small">Write only in your own words. Do not paste course or book wording.</p><textarea id="noteBox" placeholder="What I understood...">'+esc(S.notes[lesson.id]||'')+'</textarea>';
+  html+='<h3>Questions for Anjana &amp; Raj</h3><textarea id="anjanaBox" placeholder="Questions to ask my mentors...">'+esc(S.anjana[lesson.id]||'')+'</textarea>';
   html+='<div class="row" style="margin-top:10px"><button class="btn p" type="button" id="copyMd">Copy for Obsidian</button><button class="btn" type="button" id="copyAllMd">Copy all lessons</button></div>';
   html+='</section>';
   $('app').innerHTML=html;
@@ -169,7 +240,7 @@ function startQuiz(){
   flipped=false;
 }
 function renderQuiz(){
-  var html='<section class="card"><h2>Adaptive quiz</h2><p class="small">Twenty-seven questions across Lessons 2–14. Adaptive mode leads with missed, marked, Needs Review, and unreviewed topics. Scores are saved on this phone.</p>';
+  var html='<section class="card"><h2>Adaptive quiz</h2><p class="small">Twenty-seven questions across Lessons 2–14. Adaptive mode leads with missed, marked, Needs Review, and unreviewed topics. Scores sync across your devices.</p>';
   html+='<label class="f"><span>Question set</span><select id="quizFilter"><option value="adaptive">Adaptive (Weak &amp; Missed First)</option><option value="all">All units</option><option value="1">Unit One</option><option value="2">Unit Two</option><option value="3">Unit Three</option><option value="4">Unit Four</option></select></label>';
   if(S.quiz.best) html+='<p class="small">Best score: '+S.quiz.best.correct+' / '+S.quiz.best.total+' ('+S.quiz.best.pct+'%).</p>';
   html+='</section>';
@@ -181,6 +252,7 @@ function renderQuiz(){
   } else {
     var q=quizList[quizIndex];
     var t=topicById(q.topicId);
+    var isMarked=S.quiz.marked.indexOf(q.id)>=0;
     html+='<section class="card"><h2>Question '+(quizIndex+1)+' of '+quizList.length+'</h2><p class="small">Lesson '+(t?t.lesson:'')+' — '+(t?esc(t.title):'')+'</p><p>'+esc(q.prompt)+'</p>';
     q.choices.forEach(function(ch,i){
       html+='<button class="btn choice'+(quizSelected===i?' on':'')+'" type="button" data-choice="'+i+'">'+esc(ch)+'</button>';
@@ -188,7 +260,7 @@ function renderQuiz(){
     if(quizSelected!==null){
       var ok=quizSelected===q.answer;
       html+='<p>'+(ok?'Correct. ':'Not quite. The better answer is: '+esc(q.choices[q.answer])+'. ')+esc(q.explain)+'</p>';
-      html+='<div class="row"><button class="btn" type="button" id="markRev">'+(S.quiz.marked.indexOf(q.id)>=0?'Marked for review':'Mark for review')+'</button>';
+      html+='<div class="row"><button class="btn" type="button" id="markRev">'+(isMarked?'✓ Marked for review (tap to unmark)':'Mark for review')+'</button>';
       html+='<button class="btn p" type="button" id="nextQ">'+(quizIndex+1<quizList.length?'Next question':'See session score')+'</button></div>';
     }
     html+='</section>';
@@ -221,16 +293,20 @@ function renderCards(){
   $('app').innerHTML=html;
 }
 
-function renderLibrary(){
+function renderGlossaryItems(){
   var q=termQuery.trim().toLowerCase();
   var terms=COURSE.terms.filter(function(t){
     if(!q) return true;
     return (t.term+' '+t.meaning+' '+t.refs).toLowerCase().indexOf(q)>=0;
   });
-  if(!terms.length) terms=COURSE.terms;
-  var html='<section class="card"><h2>Searchable glossary</h2><p class="small">Plain-language definitions. Type to filter. Translations from copyrighted books are not copied here.</p><label class="f"><span>Filter terms</span><input id="termBox" type="text" placeholder="For example: vani, diksa, pranipata" value="'+esc(termQuery)+'"></label>';
-  terms.forEach(function(t){ html+='<div class="term"><b>'+esc(t.term)+'</b><div>'+esc(t.meaning)+'</div><div class="small">'+esc(t.refs)+'</div></div>'; });
-  html+='</section>';
+  var box=$('termList');
+  if(!box) return;
+  if(!terms.length){ box.innerHTML='<p class="small">No glossary terms match “'+esc(termQuery)+'”.</p>'; return; }
+  box.innerHTML=terms.map(function(t){ return '<div class="term"><b>'+esc(t.term)+'</b><div>'+esc(t.meaning)+'</div><div class="small">'+esc(t.refs)+'</div></div>'; }).join('');
+}
+
+function renderLibrary(){
+  var html='<section class="card"><h2>Searchable glossary</h2><p class="small">Plain-language definitions. Type to filter. Translations from copyrighted books are not copied here.</p><label class="f"><span>Filter terms</span><input id="termBox" type="text" placeholder="For example: vani, diksa, pranipata" value="'+esc(termQuery)+'"></label><div id="termList"></div></section>';
   html+='<section class="card"><h2>Brahma-Madhva-Gaudiya parampara</h2><p class="small">The thirty-two acaryas in the lineage ISKCON publicly presents, from Krishna to Srila Prabhupada. Later ISKCON gurus continue this living succession as his representatives.</p><ol class="lin">'+COURSE.parampara.map(function(a){ return '<li>'+esc(a.name)+'</li>'; }).join('')+'</ol></section>';
   html+='<section class="card"><h2>Sanskrit verses</h2><p class="small">Traditional transliteration with original takeaways only. Open Vedabase to read an official translation. No BBT wording is copied here.</p>';
   COURSE.verses.forEach(function(v){
@@ -243,17 +319,20 @@ function renderLibrary(){
   });
   html+='</section>';
   $('app').innerHTML=html;
-  var box=$('termBox'); if(box){ box.focus(); var v=box.value; box.setSelectionRange(v.length,v.length); }
+  renderGlossaryItems();
 }
 
 function renderSettings(){
-  var html='<section class="card"><h2>Theme</h2><p class="small">Matches Sadhana Japa on this phone: Warm Daylight, Dusk, and OLED Pitch Black. Auto switches at 7 AM, 5 PM, and 9 PM.</p>';
+  var u=Cloud && Cloud.currentUser;
+  var html='<section class="card"><h2>Account &amp; sync</h2><p class="small">'+(u?'Signed in as '+esc(u.email||u.displayName||'Google Account')+' · progress syncs across devices.':'Sign in with Google to save and sync your study progress across devices.')+'</p>';
+  html+='<div class="row">'+(u?'<button class="btn" type="button" id="signOutBtn">Sign out</button>':'<button class="btn p" type="button" id="signInBtn">Sign in with Google</button>')+'</div></section>';
+  html+='<section class="card"><h2>Theme</h2><p class="small">Matches Sadhana Japa: Warm Daylight, Dusk, and OLED Pitch Black. Auto switches at 7 AM, 5 PM, and 9 PM.</p>';
   html+='<div class="seg" id="themeSeg">';
   [['auto','Auto'],['day','Warm Daylight'],['dusk','Dusk'],['oled','OLED Pitch Black']].forEach(function(p){
     html+='<button type="button" data-theme="'+p[0]+'" class="'+(S.theme===p[0]?'on':'')+'">'+p[1]+'</button>';
   });
   html+='</div></section>';
-  html+='<section class="card"><h2>Backup and export</h2><p class="small">Progress, confidence ratings, quiz memory, flashcards, and notes live in this phone\'s localStorage. Export a JSON backup, or copy Markdown for your Vaishnava_Study vault.</p>';
+  html+='<section class="card"><h2>Backup and export</h2><p class="small">Export a JSON backup anytime, or copy Markdown for your Vaishnava_Study vault.</p>';
   html+='<div class="row"><button class="btn p" type="button" id="exportJson">Export JSON backup</button><button class="btn" type="button" id="importBtn">Import JSON backup</button><button class="btn" type="button" id="copyAllMd2">Copy all notes for Obsidian</button></div>';
   html+='<input id="importFile" type="file" accept="application/json,.json" class="hide">';
   html+='<label class="f" style="margin-top:10px"><span>Or paste a backup and import</span><textarea id="importBox" placeholder="{ ... }"></textarea></label>';
@@ -294,12 +373,16 @@ function downloadBackup(){
 function importFromString(str){
   try{
     S=DC.importBackup(str);
-    save(); render(); toast('Backup imported.');
+    save().then(function(ok){ render(); if(ok) toast('Backup imported & synced.'); });
   }catch(e){ toast(e.message || 'Could not import that backup.'); }
 }
 
 document.addEventListener('click', function(e){
   var t=e.target;
+  if(t.id==='authBtn'){ if(Cloud && Cloud.currentUser){ tab='settings'; document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tab')==='settings'); }); render(); } else ensureAuth(); return; }
+  if(t.id==='signInBtn'){ ensureAuth(); return; }
+  if(t.id==='signOutBtn'){ if(Cloud) Cloud.signOut().then(function(){ toast('Signed out.'); }); return; }
+  if(t.id==='authFallbackClose'){ $('authFallback').classList.add('hide'); return; }
   if(t.id==='themeBtn'){ cycleTheme(); return; }
   if(t.id==='openCourse'){ window.open(COURSE.officialCourseUrl, '_blank', 'noopener'); return; }
   if(t.closest && t.closest('nav') && t.getAttribute('data-tab')){
@@ -310,7 +393,7 @@ document.addEventListener('click', function(e){
     render(); return;
   }
   if(t.hasAttribute && t.hasAttribute('data-v') && t.parentElement && t.parentElement.getAttribute('data-rate')){
-    DC.setRating(S, t.parentElement.getAttribute('data-rate'), t.getAttribute('data-v')); save(); render(); return;
+    DC.setRating(S, t.parentElement.getAttribute('data-rate'), t.getAttribute('data-v')); render(); save(); return;
   }
   if(t.id==='copyMd'){ copyText(DC.obsidianMarkdown(S, COURSE, lessonId), 'Copied for Obsidian.'); return; }
   if(t.id==='copyAllMd' || t.id==='copyAllMd2'){ copyText(DC.obsidianMarkdown(S, COURSE), 'All notes copied.'); return; }
@@ -320,9 +403,14 @@ document.addEventListener('click', function(e){
     quizSelected=i;
     var ok=i===q.answer;
     DC.recordAnswer(S, q.id, q.topicId, ok, i);
-    quizSession.correct += ok?1:0; quizSession.total += 1; save(); render(); return;
+    quizSession.correct += ok?1:0; quizSession.total += 1; render(); save(); return;
   }
-  if(t.id==='markRev'){ DC.markReview(S, quizList[quizIndex].id); save(); render(); return; }
+  if(t.id==='markRev'){
+    var qid=quizList[quizIndex].id;
+    if(S.quiz.marked.indexOf(qid)>=0) DC.unmarkReview(S, qid);
+    else DC.markReview(S, qid);
+    render(); save(); return;
+  }
   if(t.id==='nextQ'){
     if(quizIndex+1<quizList.length){ quizIndex+=1; quizSelected=null; }
     else { quizDone=true; DC.recordQuizSession(S, quizSession.correct, quizSession.total, quizFilter, new Date().toISOString()); save(); }
@@ -331,21 +419,21 @@ document.addEventListener('click', function(e){
   if(t.id==='reveal'){ flipped=true; render(); return; }
   if(t.id==='cardAgain' || t.id==='cardGot'){
     var card=cardPass[cardIndex];
-    DC.rateCard(S, card.id, t.id==='cardGot', card.topicId); save();
-    cardIndex+=1; flipped=false; render(); return;
+    DC.rateCard(S, card.id, t.id==='cardGot', card.topicId);
+    cardIndex+=1; flipped=false; render(); save(); return;
   }
   if(t.id==='cardRestart'){ startCards(); render(); return; }
   if(t.id==='exportJson'){ downloadBackup(); return; }
   if(t.id==='importBtn'){ $('importFile').click(); return; }
   if(t.id==='importPaste'){ importFromString(($('importBox')&&$('importBox').value)||''); return; }
-  if(t.getAttribute && t.getAttribute('data-theme')){ S.theme=t.getAttribute('data-theme'); save(); render(); return; }
+  if(t.getAttribute && t.getAttribute('data-theme')){ S.theme=t.getAttribute('data-theme'); render(); save(); return; }
 });
 
 document.addEventListener('change', function(e){
   var t=e.target;
   if(t.id==='lessonSel'){ lessonId=t.value; render(); return; }
   if(t.id==='quizFilter'){ quizFilter=t.value; startQuiz(); render(); return; }
-  if(t.hasAttribute('data-progress')){ DC.setProgress(S, t.getAttribute('data-progress'), t.checked); save(); renderProgress(); return; }
+  if(t.hasAttribute('data-progress')){ DC.setProgress(S, t.getAttribute('data-progress'), t.checked); renderProgress(); save(); return; }
   if(t.id==='importFile' && t.files && t.files[0]){
     var reader=new FileReader();
     reader.onload=function(){ importFromString(String(reader.result||'')); };
@@ -355,12 +443,11 @@ document.addEventListener('change', function(e){
 
 document.addEventListener('input', function(e){
   var t=e.target;
-  if(t.id==='noteBox'){ DC.setNote(S, lessonId, t.value); clearTimeout(noteTimer); noteTimer=setTimeout(save, 200); }
-  if(t.id==='anjanaBox'){ DC.setAnjana(S, lessonId, t.value); clearTimeout(noteTimer); noteTimer=setTimeout(save, 200); }
-  if(t.id==='termBox'){ termQuery=t.value; renderLibrary(); }
+  if(t.id==='noteBox'){ DC.setNote(S, lessonId, t.value); clearTimeout(noteTimer); noteTimer=setTimeout(save, 500); }
+  if(t.id==='anjanaBox'){ DC.setAnjana(S, lessonId, t.value); clearTimeout(noteTimer); noteTimer=setTimeout(save, 500); }
+  if(t.id==='termBox'){ termQuery=t.value; renderGlossaryItems(); }
 });
 
-load();
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   var bar=$('updBar'), reloading=false, asked=false;
   function prompt(w){ bar.classList.remove('hide'); bar.onclick=function(){ bar.textContent='Updating…'; asked=true; w.postMessage('skipWaiting'); }; }
@@ -371,6 +458,7 @@ if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   }).catch(function(){});
 }
 render();
+attachCloud();
 </script>
 </body>
 </html>

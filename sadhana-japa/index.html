@@ -3,197 +3,424 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b1530">
+<meta name="theme-color" content="#0a1229">
+<meta name="description" content="Offline japa counter, daily sadhana companion, Vaisnava calendar, and prayer guide.">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Sadhana Japa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="icon" href="icon.svg">
 <style>
-:root{--bg:#0b1530;--bg2:#12204a;--card:#16275a;--line:#24366e;--text:#eef1fb;--mute:#9aa6cc;--saf:#f4a340;--saf2:#ffcf7a;--gold:#e7c26a;--gold-bg:rgba(231,194,106,.22);--part:rgba(154,166,204,.18)}
+:root{
+  --bg:#0a1229;--bg2:#111d42;--card:#142352;--card-hi:rgba(255,255,255,.04);--line:#23356b;--line-soft:rgba(154,166,204,.16);
+  --text:#f0f3fc;--mute:#9aa8d0;--saf:#f4a340;--saf2:#ffd17c;--gold:#e8c468;--gold-bg:rgba(232,196,104,.20);
+  --part:rgba(154,168,208,.18);--sick-bg:rgba(130,170,220,.16);--sick-line:rgba(130,170,220,.48);--sick-txt:#a9c8f0;
+  --padA:#1b2f6b;--padB:#101c42;--padHitA:#253d86;--padHitB:#152557;
+  --nav:rgba(9,16,38,.92);--track:#223468;--onSaf:#1b1104;
+  --shadow:0 8px 24px rgba(3,7,20,.28);--shadow-sm:0 2px 10px rgba(3,7,20,.18);
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Noto Serif",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+html[data-theme=day]{
+  --bg:#f6ede0;--bg2:#fff9ee;--card:#fffcf5;--card-hi:rgba(255,255,255,.7);--line:#e3cfb0;--line-soft:rgba(123,106,85,.15);
+  --text:#2b1f14;--mute:#786651;--saf:#c45f0a;--saf2:#9c4906;--gold:#a37214;--gold-bg:rgba(196,144,36,.18);
+  --part:rgba(120,100,70,.13);--sick-bg:rgba(82,126,176,.13);--sick-line:rgba(82,126,176,.45);--sick-txt:#3f6a99;
+  --padA:#fffdf8;--padB:#f2e2c6;--padHitA:#f5e4c4;--padHitB:#e8cfa0;
+  --nav:rgba(251,243,228,.94);--track:#e8d6b7;--onSaf:#fff;
+  --shadow:0 8px 24px rgba(72,48,18,.08);--shadow-sm:0 2px 8px rgba(72,48,18,.06);
+}
+html[data-theme=oled]{
+  --bg:#000;--bg2:#090402;--card:#060202;--card-hi:rgba(255,140,60,.03);--line:#2b1307;--line-soft:rgba(217,138,74,.14);
+  --text:#dd8d4d;--mute:#a66335;--saf:#c2410c;--saf2:#e37d35;--gold:#cc7a2b;--gold-bg:rgba(204,122,43,.18);
+  --part:rgba(140,60,20,.16);--sick-bg:rgba(140,86,52,.16);--sick-line:rgba(180,110,66,.45);--sick-txt:#c98a5b;
+  --padA:#0d0502;--padB:#000;--padHitA:#1d0a04;--padHitB:#070201;
+  --nav:#000;--track:#210e05;--onSaf:#000;
+  --shadow:none;--shadow-sm:none;
+}
+html[data-theme=oled] .pad .hint,html[data-theme=oled] footer{opacity:.45}
+html[data-theme=oled] img,html[data-theme=oled] .emoji{filter:grayscale(1) sepia(1) hue-rotate(-30deg) brightness(.65)}
+
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-button,input,select{font:inherit;color:inherit}
-button{cursor:pointer}
-.wrap{max-width:560px;margin:0 auto;padding:12px 14px}
-header{display:flex;justify-content:space-between;align-items:baseline;padding:4px 2px 8px}
-header h1{font-size:18px;margin:0;color:var(--saf2);font-weight:600;letter-spacing:.3px}
-header .d{color:var(--mute);font-size:14px}
-.banner{background:linear-gradient(90deg,rgba(244,163,64,.18),rgba(244,163,64,.06));border:1px solid rgba(244,163,64,.35);border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:15px}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+body{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+body.has-mini{padding-bottom:calc(146px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;transition:transform .1s ease,background-color .15s ease,border-color .15s ease,opacity .15s ease}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--saf);outline-offset:2px}
+a{color:var(--saf2);text-decoration-thickness:1px;text-underline-offset:3px}
+
+.wrap{max-width:560px;margin:0 auto;padding:12px 14px 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 2px 10px}
+header h1{font-size:19px;margin:0;color:var(--saf2);font-weight:650;letter-spacing:-.01em}
+header .d{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px}
+.themeBtn{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12.5px;color:var(--mute);min-height:32px}
+.themeBtn:hover{border-color:var(--saf);color:var(--text)}
+
+.banner{background:linear-gradient(135deg,rgba(244,163,64,.16),rgba(244,163,64,.05));border:1px solid rgba(244,163,64,.34);border-radius:15px;padding:11px 13px;margin-bottom:10px;font-size:14.5px;line-height:1.45}
 .banner b{color:var(--saf2)}
-.note{color:var(--saf2);font-size:14px;text-align:center;margin:4px 0}
-.top{display:flex;align-items:center;gap:14px;margin:6px 0 10px}
-.ring{position:relative;width:118px;height:118px;flex:none}
-.ring svg{transform:rotate(-90deg)}
+.note{color:var(--saf2);font-size:14px;text-align:center;margin:4px 0 8px;padding:7px 12px;border-radius:12px;background:rgba(244,163,64,.10);border:1px solid rgba(244,163,64,.24)}
+.note.done{color:var(--gold);background:var(--gold-bg);border-color:rgba(232,196,104,.38)}
+.sicknote{margin:2px 0 10px;background:var(--sick-bg);border-color:var(--sick-line);color:var(--sick-txt)}
+
+.card{background:linear-gradient(180deg,var(--card-hi),transparent 42%),var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin:10px 0;box-shadow:var(--shadow-sm)}
+.card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.card-hd b,.card>b{font-size:15.5px;letter-spacing:-.005em}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mute);background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-variant-numeric:tabular-nums}
+.pill.done{color:var(--gold);border-color:rgba(232,196,104,.45);background:var(--gold-bg)}
+
+/* Hero progress card */
+.hero{display:flex;align-items:center;gap:14px;padding:13px 14px}
+.ring{position:relative;width:108px;height:108px;flex:none}
+.ring svg{transform:rotate(-90deg);display:block}
+#ringTrack{stroke:var(--track)}
+#ringArc{stroke:var(--saf);transition:stroke-dashoffset .35s cubic-bezier(.22,1,.36,1),stroke .3s ease}
+#ringArc.done{stroke:var(--gold)}
 .ring .v{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.ring .v b{font-size:30px;line-height:1}
-.ring .v span{color:var(--mute);font-size:13px}
-.next{flex:1;font-size:15px}
-.next .lbl{color:var(--mute);font-size:13px}
-.next .what{color:var(--text);font-weight:600}
-.pad{user-select:none;-webkit-user-select:none;touch-action:manipulation;min-height:40vh;border-radius:22px;background:radial-gradient(circle at 50% 40%,var(--padA),var(--padB) 70%);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transition:background .08s}
-.pad:active,.pad.hit{background:radial-gradient(circle at 50% 40%,var(--padHitA),var(--padHitB) 70%)}
-.pad .beads{font-size:64px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
-.pad .beads small{font-size:24px;color:var(--mute)}
-.pad .sub{color:var(--mute);margin-top:10px;font-size:15px}
-.pad .hint{color:var(--mute);opacity:.6;font-size:12px;margin-top:6px}
-.pad.flash{box-shadow:0 0 0 3px var(--saf) inset}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0}
-.step{display:flex;align-items:center;gap:8px}
-.step button{width:52px;height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg2);font-size:26px}
-.step .n{min-width:34px;text-align:center;font-size:22px;font-variant-numeric:tabular-nums}
+.ring .v b{font-size:29px;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.ring .v span{color:var(--mute);font-size:11px;margin-top:3px}
+.hero-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.next{font-size:14.5px;line-height:1.35}
+.next .lbl{color:var(--mute);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.next .what{color:var(--text);font-weight:600;margin-top:1px}
+.hero-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px solid var(--line-soft)}
+.togo{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+
+/* Tactile Mala Tap Pad */
+.pad-wrap{position:relative;margin:10px 0 8px}
+.pad{position:relative;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation;min-height:290px;height:40vh;max-height:380px;border-radius:26px;background:radial-gradient(circle at 50% 42%,var(--padA),var(--padB) 72%);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;transition:background .1s ease,box-shadow .25s ease,border-color .25s ease}
+.pad:active,.pad.hit{background:radial-gradient(circle at 50% 42%,var(--padHitA),var(--padHitB) 72%)}
+.pad.flash{box-shadow:0 0 0 3px var(--gold) inset,var(--shadow);border-color:var(--gold)}
+.mala-svg{position:absolute;width:234px;height:234px;pointer-events:none;transform:rotate(-90deg)}
+.mala-track{fill:none;stroke:var(--track);stroke-width:4;opacity:.65}
+.mala-dots{fill:none;stroke:var(--mute);stroke-width:2.5;stroke-dasharray:1.5 16.65;stroke-linecap:round;opacity:.35}
+.mala-arc{fill:none;stroke:var(--saf);stroke-width:5.5;stroke-linecap:round;transition:stroke-dashoffset .18s ease-out,stroke .25s ease}
+.pad.flash .mala-arc{stroke:var(--gold)}
+.pad-center{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;padding:0 26px}
+.pt-whisper{position:absolute;top:16px;left:16px;right:82px;text-align:left;font-family:var(--serif);font-style:italic;font-size:12.5px;line-height:1.35;color:var(--saf2);opacity:.78;pointer-events:none;z-index:1;transition:opacity .3s ease}
+.pt-whisper.fade{opacity:0}
+.pad .beads{font-size:64px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.pad .beads small{font-size:21px;color:var(--mute);font-weight:400;letter-spacing:0}
+.pad .sub{color:var(--mute);margin-top:8px;font-size:14px;font-variant-numeric:tabular-nums}
+.pad .hint{position:absolute;bottom:14px;left:0;right:0;color:var(--mute);opacity:.58;font-size:12px;pointer-events:none;z-index:1}
+.zen-btn{position:absolute;top:12px;right:12px;z-index:2;background:rgba(0,0,0,.18);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12px;color:var(--mute);min-height:32px;backdrop-filter:blur(6px)}
+html[data-theme=day] .zen-btn{background:rgba(255,255,255,.55)}
+.zen-btn:hover{color:var(--text);border-color:var(--saf)}
+.ripple{position:absolute;width:24px;height:24px;margin:-12px 0 0 -12px;border-radius:50%;background:radial-gradient(circle,rgba(244,163,64,.35),transparent 70%);pointer-events:none;animation:rip .5s ease-out forwards}
+@keyframes rip{from{transform:scale(1);opacity:.85}to{transform:scale(9);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ripple{animation:none;display:none}#ringArc,.mala-arc,button,.pt-whisper{transition:none}}
+
+/* Zen Focus Mode & Dimmer */
+.zen-bar{display:none;align-items:center;justify-content:space-between;gap:10px;padding:6px 2px 12px}
+body.zen{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+body.zen.has-mini{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+body.zen header,body.zen nav,body.zen footer,body.zen #authFallback,body.zen #v-japa>*:not(.pad-wrap):not(#zenBar){display:none!important}
+body.zen #zenBar{display:flex}
+body.zen .zen-btn{display:none}
+body.zen .pad-wrap{margin:0}
+body.zen .pad{height:calc(100dvh - 108px);max-height:none;min-height:66vh;border-radius:28px}
+body.zen.has-mini .pad{height:calc(100dvh - 172px)}
+body.zen .mala-svg{width:276px;height:276px}
+body.zen .pad .beads{font-size:74px}
+body.zen .mini-player{bottom:calc(10px + env(safe-area-inset-bottom))}
+body.zen.dim .pad{filter:brightness(.36)}
+body.zen.dim #zenBar{opacity:.65}
+
+/* Sync pill, mentor tags, WhatsApp & journal */
+.auth-pill{display:inline-flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--mute);min-height:32px;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auth-pill:hover{border-color:var(--saf);color:var(--text)}
+.sdot{width:7px;height:7px;border-radius:50%;background:var(--mute);flex:none}
+.sdot.ok{background:#4ade80}
+.sdot.busy{background:var(--saf)}
+.sdot.off{background:#f87171}
+.mtag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--saf2);background:var(--bg2);margin-right:6px;vertical-align:middle}
+.jentry{padding:10px 0;border-top:1px solid var(--line-soft);cursor:pointer}
+.jentry:first-child{border-top:0;padding-top:4px}
+.jentry-hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13.5px}
+.jentry-hd b{color:var(--saf2)}
+.htimer-on{background:var(--gold-bg)!important;border-color:var(--gold)!important;color:var(--gold)!important;font-weight:600}
+.qchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+
+/* Controls & forms */
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0}
+.ctrl-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 14px}
+.step{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:5px 7px 5px 12px}
+.step button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);font-size:22px;line-height:1}
+.step .n{min-width:30px;text-align:center;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .small{font-size:13px;color:var(--mute)}
-.btn{border:1px solid var(--line);background:var(--bg2);border-radius:12px;padding:10px 14px;min-height:44px}
-.btn.s{padding:6px 10px;min-height:36px;font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--bg2);border-radius:12px;padding:10px 14px;min-height:44px;text-decoration:none;color:var(--text)}
+.btn.s{padding:6px 11px;min-height:36px;font-size:13.5px;border-radius:11px}
+.btn.xs{padding:4px 9px;min-height:30px;font-size:12.5px;border-radius:9px}
 .btn.p{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
-.btn.warn{border-color:#6e3a3a;color:#f2b8b8}
-.chk{display:flex;align-items:center;gap:12px;font-size:17px;min-height:44px}
-.chk input{width:26px;height:26px;accent-color:var(--saf)}
-input[type=text],input[type=number],input[type=date],input[type=time],select,textarea{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 10px;min-height:42px;width:100%}
-textarea{color:var(--text);font:13px monospace;min-height:110px}
+.btn.warn{border-color:#783d3d;color:#f3baba}
+html[data-theme=day] .btn.warn{border-color:#c98989;color:#8e2a2a}
+
+.chk{display:flex;align-items:center;gap:12px;font-size:16px;min-height:42px;cursor:pointer}
+.chk input{width:24px;height:24px;accent-color:var(--saf);flex:none}
+input[type=text],input[type=number],input[type=date],input[type=time],select,textarea{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:9px 11px;min-height:42px;width:100%}
+input::placeholder,textarea::placeholder{color:var(--mute);opacity:.78}
+textarea{color:var(--text);font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:110px}
 label.f{display:block;margin:8px 0}
-label.f span{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
+label.f span{display:block;font-size:12.5px;color:var(--mute);margin-bottom:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .seg{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
-.seg button{flex:1;border:0;background:none;border-radius:9px;padding:9px 4px;min-height:42px;font-size:14px}
+.seg button{flex:1;border:0;background:none;border-radius:9px;padding:8px 4px;min-height:40px;font-size:13.5px;color:var(--mute)}
 .seg button.on{background:var(--saf);color:var(--onSaf);font-weight:600}
-.blk{display:flex;gap:12px;padding:12px 10px;border-radius:12px;border:1px solid transparent}
-.blk .t{width:150px;flex:none;white-space:nowrap;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+
+/* Schedule & Holy days */
+.blk{display:flex;gap:12px;padding:12px 12px;border-radius:14px;border:1px solid transparent;margin:4px 0}
+.blk .t{width:146px;flex:none;white-space:nowrap;font-size:13.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .blk.now{border-color:var(--saf);background:rgba(244,163,64,.12)}
-.blk.next{border-color:var(--line);background:rgba(255,255,255,.03)}
-.blk .tag{font-size:12px;color:var(--saf2);margin-left:6px}
-.hol{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
-.hol .dt{width:86px;flex:none;color:var(--saf2);font-size:14px}
+.blk.next{border-color:var(--line);background:var(--card)}
+.blk .tag{font-size:11.5px;color:var(--saf2);margin-left:6px;text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.hol{display:flex;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line-soft);align-items:baseline}
+.hol:last-child{border-bottom:0}
+.hol .dt{width:88px;flex:none;color:var(--saf2);font-size:13.5px;font-variant-numeric:tabular-nums}
 .hol .nm{font-weight:600}
 .hol .ek{color:var(--saf)}
-.mh{color:var(--mute);font-size:13px;margin:14px 0 2px;text-transform:uppercase;letter-spacing:.6px}
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.cal .h{text-align:center;font-size:12px;color:var(--mute)}
-.cal .c{aspect-ratio:1/1.05;border-radius:10px;background:rgba(255,255,255,.03);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;border:1px solid transparent;padding:0}
+.mh{color:var(--mute);font-size:12px;font-weight:650;margin:16px 0 4px;text-transform:uppercase;letter-spacing:.08em}
+
+/* Calendar & History Trends */
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal .h{text-align:center;font-size:12px;color:var(--mute);padding-bottom:2px}
+.cal .c{aspect-ratio:1/1.06;border-radius:11px;background:rgba(255,255,255,.03);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;border:1px solid transparent;padding:0}
+html[data-theme=day] .cal .c{background:rgba(120,100,70,.06)}
 .cal .c .dn{font-size:11px;color:var(--mute)}
-.cal .c .r{font-size:13px;font-variant-numeric:tabular-nums}
-.cal .c.full{background:var(--gold-bg);border-color:rgba(231,194,106,.4)}
-.cal .c.full .r{color:var(--gold)}
+.cal .c .r{font-size:12px;font-variant-numeric:tabular-nums;margin-top:1px}
+.cal .c.full{background:var(--gold-bg);border-color:rgba(232,196,104,.42)}
+.cal .c.full .r{color:var(--gold);font-weight:600}
 .cal .c.part{background:var(--part)}
-.cal .c.today{border-color:var(--saf)}
-.cal .c.empty{background:none}
-nav{position:fixed;left:0;right:0;bottom:0;background:var(--nav);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
-nav .in{display:flex;max-width:560px;width:100%}
-nav button{flex:1;background:none;border:0;padding:10px 2px 12px;color:var(--mute);font-size:12px;min-height:60px}
-nav button i{display:block;font-style:normal;font-size:20px;margin-bottom:2px}
-nav button.on{color:var(--saf2)}
-dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;width:min(92vw,440px);padding:16px}
-dialog::backdrop{background:rgba(0,0,0,.6)}
-.sickbtn.on{background:var(--gold-bg);border-color:rgba(231,194,106,.5)}
-.sicknote{margin:2px 0 8px}
-.cal .c.sick{background:rgba(140,170,210,.14);border-color:rgba(140,170,210,.45)}
-.cal .c.sick .r{font-size:12px}
-.lrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
-.lrow:first-child{border-top:0}
-.lrow .x{min-height:32px;padding:2px 10px}
-.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
-.toast.on{opacity:1}
-.blkedit{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:6px;margin:6px 0;align-items:center}
-.blkedit input{min-height:38px;padding:6px}
-.speed{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 0;text-align:center}
-.speed div{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:6px 4px}
-.speed b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
-.speed span{font-size:12px;color:var(--mute)}
-.eta{text-align:center;color:var(--mute);font-size:14px;margin-top:6px}
-.slow{text-align:center;color:var(--saf2);font-size:14px;margin-top:4px}
-.ek{background:linear-gradient(160deg,rgba(244,163,64,.16),rgba(22,39,90,.9));border:1px solid rgba(244,163,64,.45);border-radius:16px;padding:12px 14px;margin:8px 0}
-.ek h3{margin:0 0 6px;font-size:17px;color:var(--saf2)}
-.ek ul{margin:6px 0;padding-left:20px}.ek li{margin:2px 0}
-.verse{font-size:16px;line-height:1.5}
-.verse a{color:var(--saf2)}
-a{color:var(--saf2)}
-.upd{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:var(--saf);color:var(--onSaf);font-weight:600;border:0;border-radius:999px;padding:10px 18px;z-index:9;box-shadow:0 4px 16px rgba(0,0,0,.4)}
-.blk .acts{margin-left:auto;flex:none}
-/* v4 themes (dusk = default variables above) */
-:root{--padA:#1d3270;--padB:#12204a;--padHitA:#284189;--padHitB:#152657;--nav:#0a1228;--track:#24366e;--onSaf:#1b1205}
-html[data-theme=day]{--bg:#f7efe1;--bg2:#fff8ec;--card:#fffaf2;--line:#e6d3b3;--text:#2d2216;--mute:#7b6a55;--saf:#c8670f;--saf2:#a4500a;--gold:#a8781c;--gold-bg:rgba(200,150,40,.22);--part:rgba(120,100,70,.12);--padA:#fffdf7;--padB:#f3e3c7;--padHitA:#f6e6c8;--padHitB:#ead2a6;--nav:#fbf3e4;--track:#ead9bb;--onSaf:#fff}
-html[data-theme=oled]{--bg:#000;--bg2:#070302;--card:#050202;--line:#2a1206;--text:#d98a4a;--mute:#8a4d24;--saf:#c2410c;--saf2:#e07a32;--gold:#c9772a;--gold-bg:rgba(201,119,42,.18);--part:rgba(140,60,20,.14);--padA:#0b0402;--padB:#000;--padHitA:#1a0803;--padHitB:#060201;--nav:#000;--track:#1f0d05;--onSaf:#000}
-html[data-theme=oled] .pad .hint,html[data-theme=oled] footer{opacity:.45}
-html[data-theme=oled] img,html[data-theme=oled] .emoji{filter:grayscale(1) sepia(1) hue-rotate(-30deg) brightness(.6)}
-#ringArc{stroke:var(--saf)} #ringArc.done{stroke:var(--gold)} #ringTrack{stroke:var(--track)}
-.themeBtn{background:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:13px;color:var(--mute);margin-left:8px}
-.meals{display:flex;gap:8px;margin-top:8px}
-.meal{flex:1;border:1px solid var(--line);background:var(--bg2);border-radius:12px;padding:10px 4px;min-height:48px;font-size:14px}
-.meal.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
-.meal .dot{display:block;font-size:18px;line-height:1}
-.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.badge{border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:13px;color:var(--mute)}
-.badge.got{border-color:var(--gold);color:var(--gold);background:var(--gold-bg)}
+.cal .c.today{border-color:var(--saf);box-shadow:0 0 0 1px var(--saf) inset}
+.cal .c.empty{background:none;border:0}
+.cal .c.sick{background:var(--sick-bg);border-color:var(--sick-line)}
+.cal .c.sick .r{font-size:10.5px;letter-spacing:-.02em;color:var(--sick-txt)}
+
 .statgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.stat{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
-.stat b{display:block;font-size:20px;color:var(--saf2);font-variant-numeric:tabular-nums}
-.stat span{font-size:12px;color:var(--mute)}
-.heat{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:8px}
-.heat i{aspect-ratio:1;border-radius:5px;background:var(--part);display:block}
-.heat i.l1{background:var(--gold-bg);opacity:.5}.heat i.l2{background:var(--gold-bg);opacity:.8}.heat i.l3{background:var(--gold-bg)}.heat i.l4{background:var(--gold)}
-.heat i.t{outline:2px solid var(--saf);outline-offset:1px}
-.mantra{font-size:17px;line-height:1.6;color:var(--saf2);margin:6px 0}
-.phon{font-size:14px;line-height:1.55;color:var(--mute);font-style:italic;margin:0 0 8px}
-details.card summary{cursor:pointer;font-weight:600;list-style:none;min-height:28px}
-details.card summary::after{content:' ▾';color:var(--mute)}
-.qa{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.statgrid.tri{grid-template-columns:repeat(3,1fr)}
+.stat{background:var(--bg2);border:1px solid var(--line);border-radius:13px;padding:9px 10px}
+.stat b{display:block;font-size:20px;color:var(--saf2);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.stat.sm b{font-size:17px}
+.stat span{font-size:11.5px;color:var(--mute)}
+
+/* 14-day Trend Bar Chart */
+.trend-wrap{position:relative;margin-top:10px}
+.trend-bars{display:grid;grid-template-columns:repeat(14,1fr);gap:4px;align-items:end;height:112px;padding-top:14px;position:relative}
+.trend-goal{position:absolute;left:0;right:0;border-top:1px dashed var(--saf);opacity:.48;pointer-events:none}
+.tbar-col{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;background:none;border:0;padding:0;gap:4px}
+.tbar-track{width:100%;flex:1;display:flex;align-items:flex-end;justify-content:center}
+.tbar{width:100%;max-width:18px;min-height:3px;border-radius:5px 5px 2px 2px;background:var(--part);transition:height .25s ease}
+.tbar.part{background:var(--saf);opacity:.78}
+.tbar.full{background:var(--gold)}
+.tbar.sick{background:var(--sick-line);opacity:.8}
+.tbar-col.sel .tbar{outline:2px solid var(--text);outline-offset:1px}
+.tbar-lbl{font-size:10px;color:var(--mute);font-variant-numeric:tabular-nums;line-height:1}
+.tbar-col.today .tbar-lbl{color:var(--saf2);font-weight:700}
+
+/* Interactive 30-day Heatmap */
+.heat{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-top:10px}
+.heat button{aspect-ratio:1;border-radius:7px;background:var(--part);border:1px solid transparent;padding:0;position:relative}
+.heat button.l0{background:rgba(255,255,255,.04);border-color:var(--line-soft)}
+html[data-theme=day] .heat button.l0{background:rgba(120,100,70,.08)}
+.heat button.l1{background:rgba(244,163,64,.25)}
+.heat button.l2{background:rgba(244,163,64,.48)}
+.heat button.l3{background:rgba(244,163,64,.72)}
+.heat button.l4{background:var(--gold)}
+.heat button.sick{background:var(--sick-bg);border-color:var(--sick-line)}
+.heat button.t{outline:2px solid var(--saf);outline-offset:1px}
+.heat button.sel{box-shadow:0 0 0 2px var(--text)}
+.hdot{position:absolute;right:3px;bottom:3px;width:4px;height:4px;border-radius:50%;background:var(--text);opacity:.65}
+.legend{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:9px;font-size:12px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px}
+.hdetail{margin-top:10px;padding:10px 12px;border-radius:13px;background:var(--bg2);border:1px solid var(--line);font-size:13.5px}
+.hdetail-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.badge{border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12.5px;color:var(--mute);background:var(--bg2)}
+.badge.got{border-color:rgba(232,196,104,.55);color:var(--gold);background:var(--gold-bg);font-weight:500}
+
+/* Meals, Verse, Listening, Sick */
+.meals{display:flex;gap:8px;margin-top:8px}
+.meal{flex:1;border:1px solid var(--line);background:var(--bg2);border-radius:13px;padding:9px 4px;min-height:48px;font-size:13.5px}
+.meal.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
+.meal .dot{display:block;font-size:16px;line-height:1.1;margin-bottom:2px}
+.sickbtn.on{background:var(--sick-bg);border-color:var(--sick-line);color:var(--sick-txt)}
+.lrow{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line-soft)}
+.lrow:first-child{border-top:0}
+.lrow .x{min-height:30px;padding:2px 9px}
+.ek{background:linear-gradient(155deg,rgba(244,163,64,.16),var(--card) 75%);border:1px solid rgba(244,163,64,.42);border-radius:16px;padding:13px 14px;margin:8px 0}
+.ek h3{margin:0 0 6px;font-size:16px;color:var(--saf2)}
+.ek ul{margin:6px 0;padding-left:20px}.ek li{margin:2px 0}
+.verse{font-family:var(--serif);font-size:16.5px;line-height:1.5}
+.verse b{color:var(--saf2)}
+.verse a{font-family:var(--sans);font-size:14px}
+
+/* Guide & Audio */
+.gctrl{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:12px 0 8px}
+.gctrl-left{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:999px;padding:5px 11px;font-size:12.5px;min-height:34px}
+.chip.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
+.mantra{font-family:var(--serif);font-size:18px;line-height:1.65;color:var(--saf2);margin:8px 0 6px}
+.phon{font-size:13.5px;line-height:1.55;color:var(--mute);font-style:italic;margin:0 0 9px}
+body.no-phon .phon{display:none}
+details.card summary{cursor:pointer;font-weight:600;list-style:none;min-height:28px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::after{content:'▾';color:var(--mute);font-size:14px;transition:transform .2s ease;margin-left:auto}
+details.card[open] summary::after{transform:rotate(180deg)}
+.qa{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line-soft)}
+.qa:last-child{border-bottom:0}
 .qa.done span{text-decoration:line-through;color:var(--mute)}
-.qa input[type=checkbox]{width:24px;height:24px;accent-color:var(--saf)}
-.audock{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
-.auind{font-size:14px}
+.qa input[type=checkbox]{width:22px;height:22px;accent-color:var(--saf)}
+.audock{margin-top:12px;padding-top:11px;border-top:1px solid var(--line-soft)}
+.auind{font-size:13px;color:var(--saf2);margin-left:4px}
 .auseek{flex:1;accent-color:var(--saf);min-width:0;height:32px}
 .auspeeds{display:flex;gap:4px;flex-wrap:wrap}
 .audock .on{background:var(--saf);color:var(--onSaf);border-color:var(--saf);font-weight:600}
-.togo{text-align:center;color:var(--mute);font-size:14px;margin-top:8px}
-footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-size:15px;letter-spacing:.5px}
+.blkedit{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:6px;margin:6px 0;align-items:center}
+.blkedit input{min-height:38px;padding:6px}
+
+/* Persistent Mini Audio Player */
+.mini-player{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(68px + env(safe-area-inset-bottom));width:min(calc(100vw - 20px),540px);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 10px;box-shadow:var(--shadow);z-index:8;display:flex;align-items:center;gap:8px}
+.mp-meta{flex:1;min-width:0;cursor:pointer}
+.mp-title{font-size:13.5px;font-weight:600;color:var(--saf2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-time{font-size:11.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.mp-btns{display:flex;align-items:center;gap:4px;flex:none}
+.mp-btns .btn{min-height:36px;padding:4px 9px;border-radius:10px;font-size:13px}
+
+/* Bottom Navigation */
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--nav);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:7}
+html[data-theme=oled] nav{backdrop-filter:none;-webkit-backdrop-filter:none}
+nav .in{display:flex;max-width:560px;width:100%}
+nav button{flex:1;background:none;border:0;padding:8px 2px 10px;color:var(--mute);font-size:11px;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+nav button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
+nav button.on{color:var(--saf2);font-weight:600}
+nav button.on svg{transform:translateY(-1px)}
+
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(92vw,440px);padding:18px;box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(0,0,0,.64);backdrop-filter:blur(3px)}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--card);border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:13px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center;z-index:10;box-shadow:var(--shadow)}
+.toast.on{opacity:1}
+body.has-mini .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+.upd{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:var(--saf);color:var(--onSaf);font-weight:600;border:0;border-radius:999px;padding:10px 18px;z-index:11;box-shadow:var(--shadow)}
+footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;margin:22px 0 8px;font-size:15px;letter-spacing:.6px}
 .hide{display:none!important}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <header><h1>Sadhana Japa</h1><span class="d"><span id="hdrDate"></span><button class="themeBtn" id="themeBtn" type="button" aria-label="Change theme"></button></span></header>
+  <header>
+    <div>
+      <h1>Sadhana Japa</h1>
+      <div class="small" id="hdrDate" style="font-size:12.5px"></div>
+    </div>
+    <span class="d" style="gap:6px">
+      <button class="auth-pill" id="authBtn" type="button" aria-label="Account and cloud sync"><span class="sdot" id="syncDot"></span><span id="authLbl">Sign in</span></button>
+      <button class="themeBtn" id="themeBtn" type="button" aria-label="Change theme"></button>
+    </span>
+  </header>
+  <div id="authFallback" class="banner hide" role="alert">
+    <b>Sign in to sync across devices:</b> <span id="authFallbackMsg">Open this app in your browser to sign in with Google.</span>
+    <div class="row" style="margin:8px 0 0;justify-content:flex-start"><a class="btn xs p" id="authOpenLink" href="#" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a><button class="btn xs" id="authFallbackClose" type="button">Dismiss</button></div>
+  </div>
 
   <section id="v-japa">
+    <div id="zenBar" class="zen-bar">
+      <div class="small" id="zenInfo" style="font-weight:600;color:var(--saf2);font-size:15px"></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn xs" id="zenDimBtn" type="button" aria-pressed="false" aria-label="Toggle low-glare dimmer">☾ Dim</button>
+        <button class="btn xs" id="zenUndo" type="button" aria-label="Undo one bead">↶ −1</button>
+        <button class="btn xs p" id="zenExit" type="button">Done</button>
+      </div>
+    </div>
     <div id="holyBanner" class="banner hide"></div>
     <div id="makeup" class="note hide"></div>
     <div id="sickNote" class="note sicknote hide"></div>
     <div id="dayCards"></div>
-    <input type="text" id="sankalpa" placeholder="🌅 Today’s sankalpa (intention), optional" style="margin:2px 0 8px">
-    <div class="top">
+
+    <div class="card hero">
       <div class="ring">
-        <svg width="118" height="118" viewBox="0 0 118 118"><circle id="ringTrack" cx="59" cy="59" r="50" fill="none" stroke-width="10"/><circle id="ringArc" cx="59" cy="59" r="50" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16"/></svg>
+        <svg width="108" height="108" viewBox="0 0 118 118"><circle id="ringTrack" cx="59" cy="59" r="50" fill="none" stroke-width="10"/><circle id="ringArc" cx="59" cy="59" r="50" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16"/></svg>
         <div class="v"><b id="totNum">0</b><span id="totOf">of 16 rounds</span></div>
       </div>
-      <div class="next" id="nextBox"></div>
+      <div class="hero-info">
+        <div class="next" id="nextBox"></div>
+        <div class="hero-meta">
+          <span class="togo" id="toGo"></span>
+          <button class="btn xs" id="adjTarget" type="button">🎯 Target</button>
+        </div>
+      </div>
     </div>
-    <div class="pad" id="pad" role="button" aria-label="Tap to count one bead">
-      <div class="beads"><span id="beadNum">0</span><small> / 108</small></div>
-      <div class="sub" id="padSub">Counter 0 · 0 rounds</div>
-      <div class="hint">Tap anywhere here for each bead</div>
+
+    <div class="pad-wrap">
+      <button class="zen-btn" id="zenBtn" type="button" aria-label="Toggle focus mode">⛶ Focus</button>
+      <div class="pad" id="pad" role="button" aria-label="Tap to count one bead">
+        <div class="pt-whisper" id="ptWhisper">jaya śrī-kṛṣṇa-caitanya prabhu nityānanda…</div>
+        <svg class="mala-svg" viewBox="0 0 240 240" aria-hidden="true">
+          <circle class="mala-track" cx="120" cy="120" r="104"/>
+          <circle class="mala-dots" cx="120" cy="120" r="104"/>
+          <circle class="mala-arc" id="malaArc" cx="120" cy="120" r="104" stroke-dasharray="653.45" stroke-dashoffset="653.45"/>
+        </svg>
+        <div class="pad-center">
+          <div class="beads"><span id="beadNum">0</span><small> / 108</small></div>
+          <div class="sub" id="padSub">Counter 0 · 0 rounds</div>
+        </div>
+        <div class="hint">Tap anywhere for each bead</div>
+      </div>
     </div>
-    <div class="togo"><span id="toGo"></span> · <button class="btn s" id="adjTarget" type="button" style="min-height:30px;padding:3px 10px">🎯 Today’s target</button></div>
-    <div class="row">
-      <button class="btn s" id="undo" aria-label="Undo one bead">↶ −1 bead</button>
-      <div class="step"><span class="small">Morning<br>bead rounds</span><button id="mMinus" aria-label="Minus one morning round">−</button><span class="n" id="mNum">0</span><button id="mPlus" aria-label="Plus one morning round">+</button></div>
+
+    <div class="ctrl-row">
+      <button class="btn s" id="undo" type="button" aria-label="Undo one bead">↶ −1 bead</button>
+      <div class="step">
+        <span class="small" style="line-height:1.2">Morning<br>beads</span>
+        <button id="mMinus" type="button" aria-label="Minus one morning round">−</button>
+        <span class="n" id="mNum">0</span>
+        <button id="mPlus" type="button" aria-label="Plus one morning round">+</button>
+      </div>
     </div>
+
+    <input type="text" id="sankalpa" placeholder="🌅 Today’s sankalpa (optional)" style="margin:2px 0 8px">
+
     <div class="card">
-      <div class="row" style="margin:0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Gita study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
-      <div class="row" style="margin:6px 0 0"><input type="text" id="bookmark" inputmode="decimal" placeholder="Chapter.verse, e.g. 2.47" style="flex:1"><button class="btn s" id="bmSave">Save</button></div>
+      <div class="row" style="margin:0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Gītā study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
+      <div class="row" style="margin:8px 0 0"><input type="text" id="bookmark" inputmode="decimal" placeholder="Chapter.verse, e.g. 2.47" style="flex:1"><button class="btn s" id="bmSave" type="button">Save</button></div>
       <div class="small" id="lastRead" style="margin-top:6px"></div>
-      <input type="text" id="studyNote" placeholder="Study note for today (optional, one line)" style="margin-top:8px">
-      <div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn s" id="copySum" type="button">Copy for Sadhana</button><button class="btn s" id="copyObs" type="button">Copy for Obsidian</button></div>
+      <input type="text" id="studyNote" placeholder="Study note for today (optional)" style="margin-top:8px">
+      <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn s" id="copySum" type="button">Copy for Sadhana</button>
+        <button class="btn s" id="copyObs" type="button">Copy for Obsidian</button>
+        <button class="btn s" id="waToday" type="button">💬 WhatsApp</button>
+      </div>
     </div>
-    <div class="card"><b>Om Tat Sat: meals offered</b><div class="meals" id="meals"></div></div>
-    <div class="card"><b>Tulasi &amp; altar</b><div id="altarList"></div></div>
-    <div class="card"><div class="verse" id="verse"></div></div>
-    <div class="card" id="listenCard"><b>🎧 Listening log</b>
+
+    <div class="card">
+      <div class="card-hd"><b>Om Tat Sat · meals offered</b><span class="pill" id="mealsBadge">0/3</span></div>
+      <div class="meals" id="meals"></div>
+    </div>
+
+    <details class="card" id="altarCard" open>
+      <summary><span>Tulasī &amp; altar</span><span class="pill" id="altarBadge">0/3</span></summary>
+      <div id="altarList" style="margin-top:6px"></div>
+    </details>
+
+    <div class="card" id="listenCard">
+      <div class="card-hd"><b>🎧 Listening log</b><span class="small" id="listenTot"></span></div>
       <div class="small">Time spent hearing scripture, classes, or audiobooks. Not counted as rounds.</div>
       <div id="listenToday" style="margin-top:6px"></div>
-      <div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn s" id="listenAdd" type="button">➕ Add listening</button><span class="small" id="listenTot"></span></div>
+      <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn s" id="listenAdd" type="button">➕ Add listening</button>
+        <button class="btn s" id="hTimerBtn" type="button">▶ Start hearing</button>
+        <span class="small" id="hTimerClock" style="font-variant-numeric:tabular-nums"></span>
+      </div>
     </div>
-    <div style="text-align:center" class="row" id="todayBtns"><button class="btn s sickbtn" id="sickBtn" type="button">🤒 Mark today as sick day</button><button class="btn s" id="editToday">Edit today’s numbers</button></div>
+
+    <div class="card"><div class="verse" id="verse"></div></div>
+
+    <div class="row" id="todayBtns" style="justify-content:center;flex-wrap:wrap">
+      <button class="btn s sickbtn" id="sickBtn" type="button">🤒 Mark today as sick day</button>
+      <button class="btn s" id="editToday" type="button">Edit today’s numbers</button>
+    </div>
   </section>
 
   <section id="v-plan" class="hide">
@@ -207,7 +434,7 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
     <div class="card">
       <b>Reminders</b>
       <p class="small">Block reminders: a notification at each block’s start time. Phones only deliver these reliably while the app is open or recently used, so keep your real alarms in the Clock app. The app can’t set phone alarms.</p>
-      <button class="btn" id="notifBtn">Turn on block reminders</button>
+      <button class="btn" id="notifBtn" type="button">Turn on block reminders</button>
       <div class="small" id="notifState" style="margin-top:6px"></div>
     </div>
   </section>
@@ -220,26 +447,84 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
 
   <section id="v-hist" class="hide">
     <div class="card" id="streakBox"></div>
-    <div class="card"><b>Last 30 days</b><div class="heat" id="heat"></div></div>
-    <div class="card"><b>Milestones</b><div class="badges" id="badges"></div></div>
-    <div class="row"><button class="btn s" id="calPrev">‹</button><b id="calTitle"></b><button class="btn s" id="calNext">›</button></div>
+    <div class="card" id="trendCard">
+      <div class="card-hd"><b>Last 14 days</b><span class="small" id="trendSub"></span></div>
+      <div class="trend-wrap">
+        <div class="trend-bars" id="trendBars"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><b>Last 30 days</b><span class="small">Tap a square to inspect</span></div>
+      <div class="heat" id="heat"></div>
+      <div class="legend">
+        <span><i style="background:rgba(154,168,208,.18)"></i>None</span>
+        <span><i style="background:rgba(244,163,64,.55)"></i>Partial</span>
+        <span><i style="background:var(--gold)"></i>Full</span>
+        <span><i style="background:var(--sick-bg);border:1px solid var(--sick-line)"></i>Sick</span>
+      </div>
+      <div class="hdetail hide" id="heatDetail"></div>
+    </div>
+    <div class="card">
+      <div class="card-hd"><b>Milestones</b><span class="pill" id="badgeCount"></span></div>
+      <div class="badges" id="badges"></div>
+    </div>
+    <div class="row"><button class="btn s" id="calPrev" type="button" aria-label="Previous month">‹</button><b id="calTitle"></b><button class="btn s" id="calNext" type="button" aria-label="Next month">›</button></div>
     <div class="cal" id="cal"></div>
     <div class="small" id="calSum" style="margin-top:8px"></div>
     <div class="small" style="margin-top:4px">Tap a day to correct it, mark a sick day, or log listening. 🤒 sick day · 🎧 listening logged.</div>
-    <div style="margin-top:10px"><button class="btn s" id="mdMonth" type="button">Export month as Markdown</button></div>
+    <div class="row" style="margin-top:10px;justify-content:flex-start;flex-wrap:wrap;gap:6px">
+      <button class="btn s" id="copyWeek" type="button">Copy 7-day summary</button>
+      <button class="btn s" id="waWeek" type="button">💬 Weekly WhatsApp</button>
+      <button class="btn s" id="mdMonth" type="button">Export month (.md)</button>
+    </div>
+    <div class="card" id="journalCard">
+      <div class="card-hd"><b>Journal &amp; reflections</b><span class="pill" id="journalCount">0</span></div>
+      <input type="text" id="journalSearch" placeholder="Search sankalpa, notes, or Gītā verses…" style="margin-bottom:8px">
+      <div id="journalList"></div>
+    </div>
     <div class="card" id="monthTotals"></div>
   </section>
 
   <section id="v-guide" class="hide">
     <div class="card">
-      <b>Ask Anjana</b>
-      <div class="small">Questions for your mentor. Saved on this phone and in backups.</div>
-      <div class="row"><input type="text" id="qNew" placeholder="Add a question" style="flex:1"><button class="btn s" id="qAdd" type="button">Add</button></div>
+      <div class="card-hd"><b>Mentor Questions · Anjana &amp; Raj</b><span class="pill" id="qCount">0 open</span></div>
+      <div class="small">Questions for your mentors, synced across devices and ready to send on WhatsApp.</div>
+      <div class="row" style="gap:6px">
+        <input type="text" id="qNew" placeholder="Add a question" style="flex:1">
+        <select id="qMentor" aria-label="Mentor" style="width:auto;min-width:94px">
+          <option value="both">Both</option>
+          <option value="anjana">Anjana</option>
+          <option value="raj">Raj</option>
+        </select>
+        <button class="btn s" id="qAdd" type="button">Add</button>
+      </div>
+      <div class="row" style="margin:6px 0 8px;justify-content:space-between;flex-wrap:wrap;gap:6px">
+        <div class="gctrl-left" id="qFilter">
+          <button type="button" class="chip on" data-qf="all">All</button>
+          <button type="button" class="chip" data-qf="anjana">Anjana</button>
+          <button type="button" class="chip" data-qf="raj">Raj</button>
+        </div>
+        <button class="btn xs p" id="waQs" type="button">💬 Send open on WhatsApp</button>
+      </div>
       <div id="qList"></div>
     </div>
-    <div class="card" id="dcCard"><b>ISKCON Disciple Course</b>
-      <div class="small">Opens the official course site (ISKCON Congregational Development Ministry) in your browser. Needs internet.</div>
-      <div class="row" style="margin:8px 0 0;justify-content:flex-start"><a class="btn s p" id="openDC" target="_blank" rel="noopener" href="https://iskconcongregation.com/courses/iskcon-disciple-course-online/">🎓 Open Disciple Course ↗</a></div>
+    <div class="card" id="dcCard">
+      <b>ISKCON Disciple Course</b>
+      <div class="small" style="margin-top:4px">Review notes, flashcards, and quizzes offline in your Study Companion, or open the official course site.</div>
+      <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:8px">
+        <a class="btn s p" id="openCompanion" href="../disciple-course/">📚 Study Companion</a>
+        <a class="btn s" id="openDC" target="_blank" rel="noopener" href="https://iskconcongregation.com/courses/iskcon-disciple-course-online/">🎓 Official Site ↗</a>
+      </div>
+    </div>
+    <div class="gctrl">
+      <div class="gctrl-left" id="guideFilter">
+        <button type="button" class="chip on" data-gf="all">All prayers (12)</button>
+        <button type="button" class="chip" data-gf="audio">With audio (0)</button>
+      </div>
+      <div class="gctrl-left">
+        <button type="button" class="chip on" id="phonToggle">Phonetics</button>
+        <button type="button" class="chip" id="expandToggle">Expand all</button>
+      </div>
     </div>
     <details class="card" open data-prayer="guru"><summary>1. Śrī Guru praṇāma</summary>
       <div class="mantra">oṁ ajñāna-timirāndhasya jñānāñjana-śalākayā<br>cakṣur unmīlitaṁ yena tasmai śrī-gurave namaḥ</div>
@@ -316,6 +601,7 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
       <div class="mantra">yasya prasādād bhagavat-prasādo<br>yasyāprasādān na gatiḥ kuto ’pi<br>dhyāyan stuvaṁs tasya yaśas tri-sandhyaṁ<br>vande guroḥ śrī-caraṇāravindam</div>
       <div class="phon">yas-ya pra-sa-dad bha-ga-vat pra-sa-do<br>yas-yap-ra-sa-dan na ga-tih ku-to pi<br>dhya-yan stu-vams tas-ya ya-shas tri san-dhyam<br>van-day gu-roh shree cha-ra-na-ra-vin-dam</div>
       <div class="small">A hymn of eight verses praising the spiritual master, sung in the early-morning ārati.</div></details>
+    <div id="guideEmptyAudio" class="card small hide" style="text-align:center">No prayer recordings added yet. Switch to “All prayers” to add an audio file on this phone.</div>
     <details class="card"><summary>Morning altar sequence</summary>
       <ol style="margin:6px 0;padding-left:22px"><li>Wake and shower</li><li>Clean the altar</li><li>Offer obeisances</li><li>Offer water (fresh water cup / ācamana)</li><li>Pañca-tattva mantra and prayers</li><li>Japa: morning rounds</li><li>Bhagavad Gītā study</li></ol>
       <div class="small">Evening: final rounds, offer obeisances, bed at 10:00 PM. The Dāmodara lamp was daily during Kārtik (through Nov 24).</div></details>
@@ -327,8 +613,17 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
 
   <section id="v-set" class="hide">
     <div class="card">
+      <b>Account &amp; sync</b>
+      <div class="small" id="sAcctStatus" style="margin-top:4px">Sign in with Google to save and sync your sadhana across devices.</div>
+      <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:8px">
+        <button class="btn s p" id="sAcctBtn" type="button">Sign in with Google</button>
+        <button class="btn s hide" id="sSignOutBtn" type="button">Sign out</button>
+      </div>
+    </div>
+    <div class="card">
       <b>Japa</b>
       <label class="f"><span>Daily rounds (base target)</span><input type="number" id="sBase" min="1" max="64"></label>
+      <label class="chk"><input type="checkbox" id="sTapGuard"> Accidental tap guard (ignore taps faster than 1.5s)</label>
       <label class="chk"><input type="checkbox" id="sVibBead"> Short buzz on every bead</label>
       <label class="chk"><input type="checkbox" id="sVibRound"> Longer buzz at each round</label>
       <label class="chk"><input type="checkbox" id="sWake"> Keep screen on while counting</label>
@@ -336,22 +631,31 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
       <label class="chk"><input type="checkbox" id="sChimeBlocks"> Soft bell when a plan block starts (while the app is open)</label>
     </div>
     <div class="card">
+      <b>Mentors · WhatsApp (optional)</b>
+      <div class="small" style="margin-top:2px">Stored privately in your account so you can jump directly into Anjana’s or Raj’s chat. Include country code (e.g. +1…). Leave blank to pick any chat or group in WhatsApp.</div>
+      <div class="grid2" style="margin-top:4px">
+        <label class="f"><span>Anjana WhatsApp</span><input type="text" id="sAnjanaPhone" inputmode="tel" placeholder="+1 555 123 4567"></label>
+        <label class="f"><span>Raj WhatsApp</span><input type="text" id="sRajPhone" inputmode="tel" placeholder="+1 555 987 6543"></label>
+      </div>
+    </div>
+    <div class="card">
       <b>Look &amp; Gītā</b>
       <label class="f"><span>Theme</span><select id="sTheme"><option value="auto">Auto (Daylight 7 AM, Dusk 5 PM, OLED black 9 PM)</option><option value="day">Warm Daylight</option><option value="dusk">Dusk</option><option value="oled">OLED Pitch Black (red/amber, low glare)</option></select></label>
+      <label class="chk"><input type="checkbox" id="sPhonetics"> Show pronunciation phonetics in Guide</label>
       <label class="f"><span>“Open Gītā” goes to</span><select id="sGita"><option value="vedabase">Vedabase at my bookmark</option><option value="readera">ReadEra app</option><option value="custom">Custom link</option></select></label>
       <label class="f" id="sGitaUrlWrap"><span>Custom link ({ch} and {v} are filled from your bookmark)</span><input type="text" id="sGitaUrl" placeholder="https://…/{ch}/{v}/"></label>
     </div>
     <div class="card">
-      <b>Tulasi &amp; altar checklist</b>
+      <b>Tulasī &amp; altar checklist</b>
       <div id="altarEdit"></div>
-      <div class="row"><input type="text" id="altarNew" placeholder="Add an item" style="flex:1"><button class="btn s" id="altarAdd">Add</button></div>
+      <div class="row"><input type="text" id="altarNew" placeholder="Add an item" style="flex:1"><button class="btn s" id="altarAdd" type="button">Add</button></div>
     </div>
     <div class="card">
       <b>Daily plans</b>
       <div class="seg" id="planEditSeg" style="margin:8px 0"></div>
       <div class="small">Label · start · end (end optional)</div>
       <div id="planEdit"></div>
-      <div class="row"><button class="btn s" id="addBlock">+ Add block</button><button class="btn s" id="resetPlans">Restore default times</button></div>
+      <div class="row"><button class="btn s" id="addBlock" type="button">+ Add block</button><button class="btn s" id="resetPlans" type="button">Restore default times</button></div>
     </div>
     <div class="card">
       <b>Holy days</b>
@@ -366,9 +670,9 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
         <label class="f"><span>Break fast from</span><input type="time" id="hFrom"></label>
         <label class="f"><span>Break fast until</span><input type="time" id="hTo"></label>
       </div>
-      <div class="row"><button class="btn p" id="hSave">Save date</button><button class="btn s" id="hClear">Clear form</button></div>
+      <div class="row"><button class="btn p" id="hSave" type="button">Save date</button><button class="btn s" id="hClear" type="button">Clear form</button></div>
       <div id="holyEdit" style="max-height:320px;overflow:auto"></div>
-      <div class="row"><button class="btn s" id="hRestore">Restore bundled dates</button></div>
+      <div class="row"><button class="btn s" id="hRestore" type="button">Restore bundled dates</button></div>
     </div>
     <details class="card">
       <summary>Calendar export (advanced)</summary>
@@ -381,34 +685,66 @@ footer{text-align:center;color:var(--saf2);opacity:.8;margin:22px 0 8px;font-siz
     <div class="card">
       <b>Backup</b>
       <p class="small">JSON backups include your rounds, notes, and settings, but not prayer audio. Audio files stay only on this phone and work offline. <span id="auUsage"></span></p>
-      <div class="row"><button class="btn" id="expBtn">Export backup file</button><button class="btn" id="expCopy">Copy JSON</button></div>
+      <div class="row"><button class="btn" id="expBtn" type="button">Export backup file</button><button class="btn" id="expCopy" type="button">Copy JSON</button></div>
       <label class="f"><span>Import: paste backup JSON or pick a file</span><textarea id="impText"></textarea></label>
-      <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn">Import</button></div>
+      <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn" type="button">Import</button></div>
     </div>
     <div class="card">
       <b>Counter</b>
       <p class="small">Resetting sets today’s bead counter to 0. Morning rounds and history stay.</p>
-      <button class="btn warn" id="resetCounter">Reset today’s counter…</button>
+      <button class="btn warn" id="resetCounter" type="button">Reset today’s counter…</button>
     </div>
   </section>
 
   <footer>Hare Krishna</footer>
 </div>
 
-<nav><div class="in">
-  <button data-v="japa" class="on"><i>📿</i>Japa</button>
-  <button data-v="plan"><i>🕰️</i>Plan</button>
-  <button data-v="holy"><i>🪔</i>Holy days</button>
-  <button data-v="hist"><i>🌼</i>History</button>
-  <button data-v="guide"><i>📖</i>Guide</button>
-  <button data-v="set"><i>⚙️</i>Settings</button>
+<div class="mini-player hide" id="miniPlayer" role="region" aria-label="Prayer audio player">
+  <div class="mp-meta" id="mpJump" title="Open prayer in Guide">
+    <div class="mp-title" id="mpTitle"></div>
+    <div class="mp-time" id="mpTime">0:00</div>
+  </div>
+  <div class="mp-btns">
+    <button type="button" class="btn xs" id="mpBack" aria-label="Back 10 seconds">−10s</button>
+    <button type="button" class="btn xs p" id="mpPlay" aria-label="Play or pause">▶</button>
+    <button type="button" class="btn xs" id="mpFwd" aria-label="Forward 10 seconds">+10s</button>
+    <button type="button" class="btn xs" id="mpClose" aria-label="Close mini player">✕</button>
+  </div>
+</div>
+
+<nav aria-label="Primary navigation"><div class="in">
+  <button data-v="japa" type="button" class="on">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="7" stroke-dasharray="1.8 3.7"/><path d="M12 18l-2 3.2h4L12 18z"/></svg>
+    <span>Japa</span>
+  </button>
+  <button data-v="plan" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+    <span>Plan</span>
+  </button>
+  <button data-v="holy" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c1.8 2.4 2.8 4 2.8 5.5a2.8 2.8 0 0 1-5.6 0c0-1.5 1-3.1 2.8-5.5z"/><path d="M4.5 14h15c-.8 3.2-3.6 5.5-7.5 5.5S5.3 17.2 4.5 14z"/></svg>
+    <span>Holy days</span>
+  </button>
+  <button data-v="hist" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17M8 14l2.5 2.5L16 12"/></svg>
+    <span>History</span>
+  </button>
+  <button data-v="guide" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v16H6.5A2.5 2.5 0 0 0 4 22V6.5zM20 6.5A2.5 2.5 0 0 0 17.5 4H12v16h5.5A2.5 2.5 0 0 1 20 22V6.5z"/></svg>
+    <span>Guide</span>
+  </button>
+  <button data-v="set" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+    <span>Settings</span>
+  </button>
 </div></nav>
 
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <div class="toast" id="toast"></div>
 <input type="file" id="auFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,audio/mpeg,audio/mp4" class="hide" aria-hidden="true">
-<button class="upd hide" id="updBar">Updated, tap to refresh</button>
+<button class="upd hide" id="updBar" type="button">Updated, tap to refresh</button>
 
+<script src="../shared/cloud-sync.js"></script>
 <script>
 /* Sadhana Japa core logic: pure functions, testable in node */
 var SL = (function () {
@@ -429,13 +765,13 @@ var SL = (function () {
     return Math.min(s, base);
   }
   function newDay(date, base, carry) {
-    return { date: date, counter: 0, morning: 0, carry: carry || 0, target: base + (carry || 0), gita: false, rounds: [], curStart: null, altar: {}, note: '', bm: '', meals: {}, sankalpa: '', override: false };
+    return { date: date, counter: 0, morning: 0, carry: carry || 0, target: base + (carry || 0), gita: false, rounds: [], curStart: null, altar: {}, note: '', bm: '', meals: {}, sankalpa: '', override: false, fastBroken: false };
   }
   function blankState(today) {
     return {
-      version: 6, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
+      version: 8, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
       paceLog: [], lastExport: null, backupSnooze: null,
-      settings: { baseTarget: 16, vibBead: false, vibRound: true, wakeLock: true, theme: 'auto', gitaTarget: 'vedabase', gitaCustomUrl: '', pace: 'adaptive', chimeRound: false, chimeBlocks: false, notify: false, altarItems: DEFAULT_ALTAR.slice(), plans: defaultPlans(), dayTypes: { '2026-11-25': 'late', '2026-11-26': 'weekend', '2026-11-27': 'late' } },
+      settings: { baseTarget: 16, tapGuard: false, vibBead: false, vibRound: true, wakeLock: true, theme: 'auto', gitaTarget: 'vedabase', gitaCustomUrl: '', pace: 'adaptive', chimeRound: false, chimeBlocks: false, notify: false, showPhonetics: true, audioSpeeds: {}, mentors: { anjanaPhone: '', rajPhone: '' }, recentListening: [], altarItems: DEFAULT_ALTAR.slice(), plans: defaultPlans(), dayTypes: { '2026-11-25': 'late', '2026-11-26': 'weekend', '2026-11-27': 'late' } },
       today: newDay(today, 16, 0),
       history: {},
       bookmark: '',
@@ -617,15 +953,21 @@ var SL = (function () {
     return h;
   }
 
-  // ---- v2: migration (never drops data; idempotent) ----
+  // ---- v2+: migration (never drops data; idempotent) ----
   function migrate(s) {
     if (!s || typeof s !== 'object') return s;
     var st = s.settings = s.settings || {};
     function def(o, k, v) { if (o[k] === undefined || o[k] === null) o[k] = v; }
-    def(st, 'baseTarget', 16); def(st, 'vibBead', false); def(st, 'vibRound', true); def(st, 'wakeLock', true);
+    def(st, 'baseTarget', 16); def(st, 'tapGuard', false); def(st, 'vibBead', false); def(st, 'vibRound', true); def(st, 'wakeLock', true);
     def(st, 'pace', 'adaptive'); def(st, 'chimeRound', false); def(st, 'chimeBlocks', false); def(st, 'notify', false);
     def(st, 'theme', 'auto'); def(st, 'gitaTarget', 'vedabase'); def(st, 'gitaCustomUrl', '');
+    def(st, 'showPhonetics', true);
+    if (!st.audioSpeeds || typeof st.audioSpeeds !== 'object') st.audioSpeeds = {};
+    if (!st.mentors || typeof st.mentors !== 'object') st.mentors = { anjanaPhone: '', rajPhone: '' };
+    def(st.mentors, 'anjanaPhone', ''); def(st.mentors, 'rajPhone', '');
+    if (!Array.isArray(st.recentListening)) st.recentListening = [];
     if (!Array.isArray(s.anjana)) s.anjana = [];
+    s.anjana.forEach(function (q) { if (q && !q.mentor) q.mentor = 'anjana'; });
     if (!Array.isArray(st.altarItems)) st.altarItems = DEFAULT_ALTAR.slice();
     if (!st.plans) st.plans = defaultPlans();
     if (!st.dayTypes) st.dayTypes = {};
@@ -633,12 +975,12 @@ var SL = (function () {
     if (!Array.isArray(s.paceLog)) s.paceLog = [];
     if (s.lastExport === undefined) s.lastExport = null;
     if (s.backupSnooze === undefined) s.backupSnooze = null;
-    if (s.today) { if (!Array.isArray(s.today.rounds)) s.today.rounds = []; if (s.today.curStart === undefined) s.today.curStart = null; if (!s.today.altar || typeof s.today.altar !== 'object') s.today.altar = {}; if (typeof s.today.note !== 'string') s.today.note = ''; if (typeof s.today.bm !== 'string') s.today.bm = ''; if (!s.today.meals || typeof s.today.meals !== 'object') s.today.meals = {}; if (typeof s.today.sankalpa !== 'string') s.today.sankalpa = ''; if (typeof s.today.override !== 'boolean') s.today.override = false; }
+    if (s.today) { if (!Array.isArray(s.today.rounds)) s.today.rounds = []; if (s.today.curStart === undefined) s.today.curStart = null; if (!s.today.altar || typeof s.today.altar !== 'object') s.today.altar = {}; if (typeof s.today.note !== 'string') s.today.note = ''; if (typeof s.today.bm !== 'string') s.today.bm = ''; if (!s.today.meals || typeof s.today.meals !== 'object') s.today.meals = {}; if (typeof s.today.sankalpa !== 'string') s.today.sankalpa = ''; if (typeof s.today.override !== 'boolean') s.today.override = false; if (typeof s.today.fastBroken !== 'boolean') s.today.fastBroken = false; }
     applyKartikBackfill(s);
     applyKartikBackfillV2(s);
     applySickBackfill(s);
     syncTodayCarry(s);
-    if (!s.version || s.version < 6) s.version = 6;
+    if (!s.version || s.version < 8) s.version = 8;
     return s;
   }
   // ---- v2: round timing ----
@@ -759,10 +1101,19 @@ var SL = (function () {
       .filter(function (x) { return x.ts > nowMs; }).sort(function (a, b) { return a.ts - b.ts; });
   }
   // ---- Markdown / Obsidian ----
+  function mealCount(m) {
+    if (!m || typeof m !== 'object') return 0;
+    return (m.b ? 1 : 0) + (m.l ? 1 : 0) + (m.d ? 1 : 0);
+  }
   function mdLine(key, rec) {
     var parts = ['- ' + key];
     if (rec.bm) parts.push('Gita [[BG ' + rec.bm + ']]');
     parts.push('rounds ' + rec.rounds + '/' + rec.target);
+    if (rec.sick) parts.push('sick day');
+    var mc = mealCount(rec.meals);
+    if (mc > 0) parts.push('meals ' + mc + '/3');
+    var lm = listenMinutes(rec.listen);
+    if (lm > 0) parts.push('listening ' + fmtMinutes(lm));
     if (rec.sankalpa) parts.push('sankalpa: ' + String(rec.sankalpa).replace(/[\r\n]+/g, ' '));
     if (rec.note) parts.push('note: ' + String(rec.note).replace(/[\r\n]+/g, ' '));
     return parts.join(' · ');
@@ -771,20 +1122,23 @@ var SL = (function () {
     var L = ['# Japa & Gita: ' + month, ''], keys = Object.keys(history).filter(function (k) { return k.slice(0, 7) === month; });
     if (today && today.date.slice(0, 7) === month && keys.indexOf(today.date) < 0) keys.push(today.date);
     keys.sort().forEach(function (k) {
-      var r = (today && k === today.date) ? { rounds: totalRounds(today), target: today.target, bm: today.bm, note: today.note, sankalpa: today.sankalpa } : history[k];
+      var r = (today && k === today.date) ? { rounds: totalRounds(today), target: today.target, bm: today.bm, note: today.note, sankalpa: today.sankalpa, sick: !!today.sick, meals: today.meals, listen: today.listen } : history[k];
       L.push(mdLine(k, r));
     });
     if (keys.length === 0) L.push('_No days logged._');
     return L.join('\n') + '\n';
   }
 
-  // ---- v4 ----
+  // ---- v4 / v10 ----
   var WDN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function niceKey(k) { var p = k.split('-'); return WDN[weekday(k)] + ' ' + MON[+p[1] - 1] + ' ' + (+p[2]); }
   // "Thu Nov 26: 16/16 rounds (8 morning + 8 counter) · Gītā 2.13"
   function dailySummary(day, bm) {
     var c = roundsFromCounter(day.counter || 0), s = niceKey(day.date) + ': ' + totalRounds(day) + '/' + day.target + ' rounds (' + (day.morning || 0) + ' morning + ' + c + ' counter)';
+    if (day.sick) s += ' · sick day';
     if (bm) s += ' · G\u012bt\u0101 ' + bm;
+    var lm = listenMinutes(day.listen);
+    if (lm > 0) s += ' · listening ' + fmtMinutes(lm);
     return s;
   }
   function themeFor(setting, hour) {
@@ -805,13 +1159,45 @@ var SL = (function () {
   }
   function allDays(history, today) {
     var d = {}; Object.keys(history || {}).forEach(function (k) { d[k] = history[k]; });
-    if (today) d[today.date] = { rounds: totalRounds(today), target: today.target };
+    if (today) {
+      var prevToday = d[today.date] || {};
+      var tListen = Array.isArray(today.listen) && today.listen.length ? today.listen : (Array.isArray(prevToday.listen) ? prevToday.listen : []);
+      d[today.date] = {
+        rounds: totalRounds(today), target: today.target,
+        sick: !!today.sick, gita: !!today.gita,
+        bm: today.bm || '', note: today.note || '', sankalpa: today.sankalpa || '',
+        meals: today.meals || {}, listen: tListen
+      };
+    }
     return d;
   }
+  function trends(history, today, n) {
+    var d = allDays(history, today), out = [], base = (today && today.target) || 16;
+    if (!today || !today.date) return out;
+    for (var i = n - 1; i >= 0; i--) {
+      var k = addDays(today.date, -i), r = d[k];
+      var rounds = r ? (r.rounds || 0) : 0;
+      var target = r && r.target ? r.target : base;
+      var sick = !!(r && r.sick);
+      out.push({
+        date: k, rounds: rounds, target: target, hasRecord: !!r,
+        sick: sick, complete: isComplete(r),
+        gita: !!(r && (r.gita || r.bm)),
+        bm: (r && r.bm) || '', note: (r && r.note) || '', sankalpa: (r && r.sankalpa) || '',
+        meals: mealCount(r && r.meals), listenMin: listenMinutes(r && r.listen)
+      });
+    }
+    return out;
+  }
   function stats(history, today, ekadashiDates) {
-    var d = allDays(history, today), keys = Object.keys(d).sort(), life = 0, longest = 0, run = 0, prev = null, bridge = null, months = {}, first16 = null;
+    var d = allDays(history, today), keys = Object.keys(d).sort(), life = 0, longest = 0, run = 0, prev = null, bridge = null, months = {}, monthListen = {}, first16 = null, totalListenMin = 0, gitaDays = 0;
     keys.forEach(function (k) {
-      var r = d[k]; life += r.rounds || 0; months[k.slice(0, 7)] = (months[k.slice(0, 7)] || 0) + (r.rounds || 0);
+      var r = d[k], mm = k.slice(0, 7);
+      life += r.rounds || 0;
+      months[mm] = (months[mm] || 0) + (r.rounds || 0);
+      var lm = listenMinutes(r.listen);
+      if (lm > 0) { totalListenMin += lm; monthListen[mm] = (monthListen[mm] || 0) + lm; }
+      if (r.gita || r.bm) gitaDays++;
       if (!first16 && r.rounds >= 16) first16 = k;
       if (r.sick && !isComplete(r)) { bridge = addDays(k, 1); return; } // sick day: skipped, streak carries across it
       if (isComplete(r)) { run = (prev && (daysBetween(prev, k) === 1 || bridge === k) && run > 0) ? run + 1 : 1; } else run = 0;
@@ -821,19 +1207,49 @@ var SL = (function () {
     for (var k = '2026-10-26'; k <= '2026-11-24'; k = addDays(k, 1)) if (d[k] && d[k].rounds > 0) kDays++;
     var ek = (ekadashiDates || []).filter(function (x) { return d[x] && isComplete(d[x]); });
     var cur = streak(history || {}, today);
+    // 7-day and 30-day averages & completion rate (excluding sick days)
+    var w7 = trends(history, today, 7).filter(function (x) { return !x.sick; });
+    var w30 = trends(history, today, 30).filter(function (x) { return !x.sick; });
+    var avg7 = w7.length ? Math.round((w7.reduce(function (a, x) { return a + x.rounds; }, 0) / w7.length) * 10) / 10 : 0;
+    var avg30 = w30.length ? Math.round((w30.reduce(function (a, x) { return a + x.rounds; }, 0) / w30.length) * 10) / 10 : 0;
+    var w30Logged = w30.filter(function (x) { return x.hasRecord; });
+    var compRate30 = w30Logged.length ? Math.round((w30Logged.filter(function (x) { return x.complete; }).length / w30Logged.length) * 100) : 0;
+    var bestStreak = Math.max(longest, cur);
     var badges = [
       { id: 'first16', name: 'First 16-round day', got: !!first16, when: first16 },
       { id: 'kartik', name: 'K\u0101rtik 2026 Finisher', got: kDays === 30, when: kDays === 30 ? '2026-11-24' : null },
       { id: 'ekadashi', name: 'Ekadashi complete', got: ek.length > 0, when: ek[0] || null },
-      { id: 'streak7', name: '7-day streak', got: longest >= 7 },
+      { id: 'streak7', name: '7-day streak', got: bestStreak >= 7 },
+      { id: 'streak14', name: '14-day streak', got: bestStreak >= 14 },
+      { id: 'streak30', name: '30-day streak', got: bestStreak >= 30 },
       { id: 'r500', name: '500 lifetime rounds', got: life >= 500 },
-      { id: 'r1000', name: '1,000 lifetime rounds', got: life >= 1000 }
+      { id: 'r1000', name: '1,000 lifetime rounds', got: life >= 1000 },
+      { id: 'r2500', name: '2,500 lifetime rounds', got: life >= 2500 },
+      { id: 'listen60', name: '1 hour of hearing', got: totalListenMin >= 60 },
+      { id: 'gita10', name: '10 G\u012bt\u0101 study days', got: gitaDays >= 10 }
     ];
-    return { lifetime: life, mantras: life * BEADS, current: cur, longest: Math.max(longest, cur), months: months, kartik: kartik, kartikDays: kDays, badges: badges };
+    return {
+      lifetime: life, mantras: life * BEADS, current: cur, longest: bestStreak,
+      months: months, monthListen: monthListen, kartik: kartik, kartikDays: kDays,
+      totalListenMin: totalListenMin, gitaDays: gitaDays, avg7: avg7, avg30: avg30, compRate30: compRate30,
+      badges: badges
+    };
   }
   function heat(history, today, n) {
     var d = allDays(history, today), out = [];
-    for (var i = n - 1; i >= 0; i--) { var k = addDays(today.date, -i), r = d[k]; out.push({ date: k, rounds: r ? r.rounds : 0, target: r ? r.target : 0, level: !r || !r.target ? 0 : r.rounds >= r.target ? 4 : Math.max(1, Math.min(3, Math.ceil(3 * r.rounds / r.target))) }); }
+    for (var i = n - 1; i >= 0; i--) {
+      var k = addDays(today.date, -i), r = d[k];
+      var sick = !!(r && r.sick);
+      var rounds = r ? (r.rounds || 0) : 0;
+      var target = r ? (r.target || 0) : 0;
+      var level = !r || !target ? 0 : rounds >= target ? 4 : rounds <= 0 ? 0 : Math.max(1, Math.min(3, Math.ceil(3 * rounds / target)));
+      out.push({
+        date: k, rounds: rounds, target: target, sick: sick, level: level,
+        gita: !!(r && (r.gita || r.bm)), bm: (r && r.bm) || '',
+        note: (r && r.note) || '', sankalpa: (r && r.sankalpa) || '',
+        meals: mealCount(r && r.meals), listenMin: listenMinutes(r && r.listen)
+      });
+    }
     return out;
   }
   function validImport(o) { return o && typeof o === 'object' && o.today && o.settings && o.history && typeof o.today.date === 'string'; }
@@ -929,7 +1345,76 @@ var SL = (function () {
   function listenMinutes(list) { return (list || []).reduce(function (a, x) { return a + (+x.minutes || 0); }, 0); }
   function fmtMinutes(m) { m = Math.round(m || 0); var h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '') : m + ' min'; }
 
-  return { BEADS: BEADS, dateKey: dateKey, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, dayType: dayType, toMin: toMin, fmt12: fmt12, blockStatus: blockStatus, nextHoly: nextHoly, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, paceStats: paceStats, paceMs: paceMs, norm: norm, slowDown: slowDown, curElapsed: curElapsed, eta: eta, fmtDur: fmtDur, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, carryInfo: carryInfo, isSick: isSick, setSick: setSick, applySickBackfill: applySickBackfill, listenList: listenList, addListen: addListen, removeListen: removeListen, listenMinutes: listenMinutes, fmtMinutes: fmtMinutes, monthMarkdown: monthMarkdown, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
+  // ---- v11: WhatsApp mentor sharing & Journal ----
+  function cleanPhone(raw) { return String(raw || '').replace(/[^\d]/g, ''); }
+  function waUrl(phone, text) {
+    var digits = cleanPhone(phone);
+    var base = digits ? 'https://wa.me/' + digits : 'https://wa.me/';
+    return base + '?text=' + encodeURIComponent(String(text || ''));
+  }
+  function waDailyMessage(day, bm) {
+    var c = roundsFromCounter(day.counter || 0), tot = totalRounds(day);
+    var lines = ['Hare Krishna 🙏', '*' + niceKey(day.date) + ' Sadhana*'];
+    lines.push('• Rounds: ' + tot + '/' + day.target + ' (' + (day.morning || 0) + ' morning + ' + c + ' counter)');
+    if (day.sick) lines.push('• Sick day (rest)');
+    if (bm) lines.push('• G\u012bt\u0101: BG ' + bm);
+    else if (day.gita) lines.push('• G\u012bt\u0101 study done');
+    var mc = mealCount(day.meals);
+    if (mc > 0) lines.push('• O\u1e41 tat sat: ' + mc + '/3 meals offered');
+    var lm = listenMinutes(day.listen);
+    if (lm > 0) lines.push('• Hearing: ' + fmtMinutes(lm));
+    if (day.sankalpa) lines.push('• Sankalpa: ' + day.sankalpa);
+    if (day.note) lines.push('• Note: ' + day.note);
+    return lines.join('\n');
+  }
+  function waWeeklyMessage(history, today, questions) {
+    var w = trends(history, today, 7);
+    var totalR = w.reduce(function (a, x) { return a + x.rounds; }, 0);
+    var nonSick = w.filter(function (x) { return !x.sick; });
+    var avg = nonSick.length ? (Math.round((totalR / nonSick.length) * 10) / 10) : 0;
+    var sickDays = w.filter(function (x) { return x.sick; }).length;
+    var listenTot = w.reduce(function (a, x) { return a + x.listenMin; }, 0);
+    var bms = w.map(function (x) { return x.bm; }).filter(Boolean);
+    var lines = ['Hare Krishna 🙏', '*Weekly Sadhana Check-In (' + niceKey(w[0].date) + ' – ' + niceKey(w[w.length - 1].date) + ')*'];
+    lines.push('• Total: ' + totalR + ' rounds (avg ' + avg + '/day' + (sickDays ? ', ' + sickDays + ' sick day' + (sickDays === 1 ? '' : 's') : '') + ')');
+    w.forEach(function (x) {
+      lines.push('  - ' + niceKey(x.date) + ': ' + x.rounds + '/' + x.target + (x.sick ? ' (sick)' : x.complete ? ' ✓' : '') + (x.bm ? ' · BG ' + x.bm : ''));
+    });
+    if (listenTot > 0) lines.push('• Hearing: ' + fmtMinutes(listenTot));
+    if (bms.length) lines.push('• Latest G\u012bt\u0101 bookmark: BG ' + bms[bms.length - 1]);
+    var openQs = (questions || []).filter(function (q) { return q && !q.done && q.text; });
+    if (openQs.length) {
+      lines.push('', '*Open questions:*');
+      openQs.slice(0, 8).forEach(function (q, i) { lines.push((i + 1) + '. ' + q.text); });
+    }
+    return lines.join('\n');
+  }
+  function waQuestionsMessage(questions, mentorFilter) {
+    var open = (questions || []).filter(function (q) {
+      if (!q || q.done || !q.text) return false;
+      if (!mentorFilter || mentorFilter === 'all' || mentorFilter === 'both') return true;
+      return q.mentor === mentorFilter || q.mentor === 'both' || !q.mentor;
+    });
+    var who = mentorFilter === 'anjana' ? 'Anjana' : mentorFilter === 'raj' ? 'Raj' : 'Anjana & Raj';
+    var lines = ['Hare Krishna ' + who + ' 🙏', '*Questions from my sadhana:*'];
+    if (!open.length) lines.push('(No open questions right now.)');
+    else open.forEach(function (q, i) { lines.push((i + 1) + '. ' + q.text); });
+    return lines.join('\n');
+  }
+  function journalEntries(history, today, queryStr) {
+    var d = allDays(history, today), q = String(queryStr || '').trim().toLowerCase();
+    return Object.keys(d).sort().reverse().map(function (k) {
+      var r = d[k];
+      if (!r || (!r.sankalpa && !r.note && !r.bm)) return null;
+      return { date: k, rounds: r.rounds || 0, target: r.target || 16, sick: !!r.sick, bm: r.bm || '', sankalpa: r.sankalpa || '', note: r.note || '' };
+    }).filter(function (x) {
+      if (!x) return false;
+      if (!q) return true;
+      return (x.date + ' ' + x.sankalpa + ' ' + x.note + ' ' + x.bm).toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  return { BEADS: BEADS, dateKey: dateKey, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, dayType: dayType, toMin: toMin, fmt12: fmt12, blockStatus: blockStatus, nextHoly: nextHoly, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, paceStats: paceStats, paceMs: paceMs, norm: norm, slowDown: slowDown, curElapsed: curElapsed, eta: eta, fmtDur: fmtDur, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mealCount: mealCount, allDays: allDays, trends: trends, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, carryInfo: carryInfo, isSick: isSick, setSick: setSick, applySickBackfill: applySickBackfill, listenList: listenList, addListen: addListen, removeListen: removeListen, listenMinutes: listenMinutes, fmtMinutes: fmtMinutes, monthMarkdown: monthMarkdown, cleanPhone: cleanPhone, waUrl: waUrl, waDailyMessage: waDailyMessage, waWeeklyMessage: waWeeklyMessage, waQuestionsMessage: waQuestionsMessage, journalEntries: journalEntries, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
 
@@ -940,70 +1425,341 @@ const GITA_VERSES = [[2,7],[2,12],[2,13],[2,14],[2,20],[2,22],[2,23],[2,27],[2,4
 
 (function(){
 'use strict';
-var KEY='sadhanaJapa.v1', $=function(id){return document.getElementById(id)};
-var S, calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, lastDur=null, lastDoneAt=0, calMonth=null, planEditType='weekday', editingHoly=-1;
+var $=function(id){return document.getElementById(id)};
+var Cloud=window.SadhanaCloud||null;
+var S, activeView='japa', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
+var selectedHistDate=null, guideFilterMode='all', qFilterMode='all', journalQuery='', auHaveIds={}, activeAudio=null;
+var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, syncState='out', seededUid=null, beadFlushTimer=null;
 var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var MONTHS_L=['January','February','March','April','May','June','July','August','September','October','November','December'];
 var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 var TYPES={weekday:'Weekday',late:'Late morning',weekend:'Weekend / day off'};
+var MALA_CIRC=653.45;
+var REDUCED_MOTION=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function todayKey(){return SL.dateKey(new Date())}
 function nice(k){var p=k.split('-');return WD[SL.weekday(k)]+' '+MONTHS[+p[1]-1]+' '+(+p[2])}
-function load(){
-  try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
-  if(!SL.validImport(S)){S=SL.blankState(todayKey());S.history=SL.seedHistory();SL.migrate(S)}
-  else SL.migrate(S);
-  if(!S.holy) S.holy=BUNDLED_HOLY.slice();
-  if(!S.settings.plans) S.settings.plans=SL.defaultPlans();
-  if(!S.settings.dayTypes) S.settings.dayTypes={};
-}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save. Please export a backup.')}}
 function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){t.classList.remove('on')},2600)}
+
+/* ---------- Cloud Sync & State Hydration ---------- */
+function initState(){
+  S=SL.blankState(todayKey());
+  S.history=SL.seedHistory();
+  SL.migrate(S);
+  if(!S.holy)S.holy=BUNDLED_HOLY.slice();
+  if(!S.settings.plans)S.settings.plans=SL.defaultPlans();
+  if(!S.settings.dayTypes)S.settings.dayTypes={};
+}
+function setSyncUi(state,label){
+  syncState=state;
+  var dot=$('syncDot'),lbl=$('authLbl'),st=$('sAcctStatus'),btn=$('sAcctBtn'),out=$('sSignOutBtn');
+  var u=Cloud&&Cloud.currentUser;
+  if(dot){dot.className='sdot'+(state==='ok'?' ok':state==='busy'?' busy':state==='off'?' off':'')}
+  if(lbl){lbl.textContent=label||(u?(u.displayName?u.displayName.split(' ')[0]:'Synced'):'Sign in')}
+  if(st){
+    st.textContent=u
+      ?('Signed in as '+(u.email||u.displayName||'Google Account')+(state==='off'?' · offline, changes will sync automatically':' · synced across devices'))
+      :'Sign in with Google to save and sync your sadhana across devices.';
+  }
+  if(btn){btn.classList.toggle('hide',!!u)}
+  if(out){out.classList.toggle('hide',!u)}
+}
+function showAuthFallback(msg,url){
+  var box=$('authFallback'),m=$('authFallbackMsg'),a=$('authOpenLink');
+  if(!box)return;
+  if(m)m.textContent=msg||'Open this app in a full browser tab to sign in with Google.';
+  if(a)a.href=url||(Cloud?Cloud.getStandaloneUrl():window.location.href);
+  box.classList.remove('hide');
+}
+function hideAuthFallback(){var box=$('authFallback');if(box)box.classList.add('hide')}
+function handleCloudErr(err){
+  if(err&&err.needsStandaloneBrowser){
+    showAuthFallback('Sign-in popup was blocked or opened in a preview frame. Open in your browser to sign in with Google.',err.standaloneUrl);
+    return;
+  }
+  var msg=err&&err.message?err.message:'Sync error';
+  if(msg.indexOf('Missing or insufficient permissions')>=0)toast('Please sign in with Google to save');
+  else toast('Could not sync right now');
+}
+function ensureAuth(){
+  if(!Cloud)return Promise.resolve(null);
+  if(Cloud.currentUser)return Promise.resolve(Cloud.currentUser);
+  if(Cloud.isEmbedded()){
+    showAuthFallback('Embedded previews block sign-in popups. Open in your browser to sign in with Google.',Cloud.getStandaloneUrl());
+    return Promise.resolve(null);
+  }
+  setSyncUi('busy','Signing in…');
+  return Cloud.ensureSignedIn().then(function(u){
+    hideAuthFallback();
+    setSyncUi('ok');
+    return u;
+  }).catch(function(err){
+    setSyncUi('out','Sign in');
+    handleCloudErr(err);
+    return null;
+  });
+}
+function profilePayload(){
+  var st=S.settings;
+  return {
+    baseTarget:st.baseTarget,theme:st.theme,showPhonetics:st.showPhonetics!==false,tapGuard:!!st.tapGuard,
+    vibBead:!!st.vibBead,vibRound:!!st.vibRound,wakeLock:!!st.wakeLock,chimeRound:!!st.chimeRound,
+    chimeBlocks:!!st.chimeBlocks,notify:!!st.notify,gitaTarget:st.gitaTarget,gitaCustomUrl:st.gitaCustomUrl||'',
+    bookmark:S.bookmark||'',altarItems:st.altarItems||[],
+    plansJson:JSON.stringify(st.plans||SL.defaultPlans()),
+    dayTypesJson:JSON.stringify(st.dayTypes||{}),
+    holyJson:JSON.stringify(S.holy||BUNDLED_HOLY),
+    audioSpeedsJson:JSON.stringify(st.audioSpeeds||{}),
+    mentors:{anjanaPhone:(st.mentors&&st.mentors.anjanaPhone)||'',rajPhone:(st.mentors&&st.mentors.rajPhone)||''},
+    recentListening:st.recentListening||[],
+    lastExport:S.lastExport||'',backupSnooze:S.backupSnooze||''
+  };
+}
+function dayPayload(k){
+  if(k===S.today.date){
+    var t=S.today,items=S.settings.altarItems||[];
+    return {
+      morning:t.morning||0,counter:t.counter||0,rounds:SL.totalRounds(t),carry:t.carry||0,target:t.target||S.settings.baseTarget,
+      override:!!t.override,sick:!!t.sick,fastBroken:!!t.fastBroken,gita:!!t.gita,bm:t.bm||'',note:t.note||'',sankalpa:t.sankalpa||'',
+      meals:{b:!!(t.meals&&t.meals.b),l:!!(t.meals&&t.meals.l),d:!!(t.meals&&t.meals.d)},
+      altar:items.filter(function(it){return t.altar&&t.altar[it]}),
+      listen:Array.isArray(t.listen)?t.listen:[]
+    };
+  }
+  var r=S.history[k]||{};
+  return {
+    morning:r.morning||0,counter:r.counter||0,rounds:r.rounds||0,carry:r.carry||0,target:r.target||S.settings.baseTarget,
+    override:!!r.override,sick:!!r.sick,fastBroken:!!r.fastBroken,gita:!!r.gita,bm:r.bm||'',note:r.note||'',sankalpa:r.sankalpa||'',
+    meals:{b:!!(r.meals&&r.meals.b),l:!!(r.meals&&r.meals.l),d:!!(r.meals&&r.meals.d)},
+    altar:(r.altar&&Array.isArray(r.altar.items))?r.altar.items:(Array.isArray(r.altar)?r.altar:[]),
+    listen:Array.isArray(r.listen)?r.listen:[]
+  };
+}
+function persistProfile(){
+  return ensureAuth().then(function(u){
+    if(!u)return false;
+    setSyncUi('busy');
+    return Cloud.saveProfile(profilePayload()).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+  });
+}
+function persistDay(k){
+  return ensureAuth().then(function(u){
+    if(!u)return false;
+    setSyncUi('busy');
+    return Cloud.saveDailyLog(k,dayPayload(k)).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+  });
+}
+function persistTodayDebounced(immediate){
+  clearTimeout(beadFlushTimer);
+  if(immediate){persistDay(S.today.date);return}
+  beadFlushTimer=setTimeout(function(){persistDay(S.today.date)},220);
+}
+function removeDayCloud(k){
+  return ensureAuth().then(function(u){
+    if(!u)return false;
+    setSyncUi('busy');
+    return Cloud.deleteDailyLog(k).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+  });
+}
+function persistQuestion(q){
+  return ensureAuth().then(function(u){
+    if(!u)return null;
+    setSyncUi('busy');
+    return Cloud.saveQuestion(q).then(function(saved){setSyncUi(navigator.onLine?'ok':'off');return saved}).catch(function(e){handleCloudErr(e);return null});
+  });
+}
+function removeQuestionCloud(id){
+  return ensureAuth().then(function(u){
+    if(!u)return false;
+    setSyncUi('busy');
+    return Cloud.deleteQuestion(id).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+  });
+}
+function applyCloudProfile(data){
+  if(!data)return;
+  var st=S.settings;
+  if(typeof data.baseTarget==='number')st.baseTarget=data.baseTarget;
+  if(data.theme)st.theme=data.theme;
+  if(typeof data.showPhonetics==='boolean')st.showPhonetics=data.showPhonetics;
+  if(typeof data.tapGuard==='boolean')st.tapGuard=data.tapGuard;
+  if(typeof data.vibBead==='boolean')st.vibBead=data.vibBead;
+  if(typeof data.vibRound==='boolean')st.vibRound=data.vibRound;
+  if(typeof data.wakeLock==='boolean')st.wakeLock=data.wakeLock;
+  if(typeof data.chimeRound==='boolean')st.chimeRound=data.chimeRound;
+  if(typeof data.chimeBlocks==='boolean')st.chimeBlocks=data.chimeBlocks;
+  if(typeof data.notify==='boolean')st.notify=data.notify;
+  if(data.gitaTarget)st.gitaTarget=data.gitaTarget;
+  if(typeof data.gitaCustomUrl==='string')st.gitaCustomUrl=data.gitaCustomUrl;
+  if(typeof data.bookmark==='string')S.bookmark=data.bookmark;
+  if(Array.isArray(data.altarItems))st.altarItems=data.altarItems;
+  if(data.mentors&&typeof data.mentors==='object')st.mentors={anjanaPhone:data.mentors.anjanaPhone||'',rajPhone:data.mentors.rajPhone||''};
+  if(Array.isArray(data.recentListening))st.recentListening=data.recentListening;
+  S.lastExport=data.lastExport||null;
+  S.backupSnooze=data.backupSnooze||null;
+  try{if(data.plansJson)st.plans=JSON.parse(data.plansJson)}catch(e){}
+  try{if(data.dayTypesJson)st.dayTypes=JSON.parse(data.dayTypesJson)}catch(e){}
+  try{if(data.holyJson){var h=JSON.parse(data.holyJson);if(Array.isArray(h)&&h.length)S.holy=h}}catch(e){}
+  try{if(data.audioSpeedsJson)st.audioSpeeds=JSON.parse(data.audioSpeedsJson)}catch(e){}
+  SL.syncTodayCarry(S);
+}
+function applyCloudLogs(logs){
+  var tk=todayKey(),hist={};
+  Object.keys(logs||{}).forEach(function(k){
+    var d=logs[k];
+    if(k===tk){
+      var altarMap={};(Array.isArray(d.altar)?d.altar:[]).forEach(function(it){altarMap[it]=true});
+      S.today=Object.assign(SL.newDay(tk,S.settings.baseTarget,d.carry||0),{
+        date:tk,morning:d.morning||0,counter:d.counter||0,carry:d.carry||0,target:d.target||S.settings.baseTarget,
+        override:!!d.override,sick:!!d.sick,fastBroken:!!d.fastBroken,gita:!!d.gita,bm:d.bm||'',note:d.note||'',
+        sankalpa:d.sankalpa||'',meals:d.meals||{},altar:altarMap,listen:Array.isArray(d.listen)?d.listen:[]
+      });
+    } else {
+      hist[k]={
+        rounds:d.rounds||0,target:d.target||S.settings.baseTarget,morning:d.morning||0,counter:d.counter||0,
+        carry:d.carry||0,override:!!d.override,sick:!!d.sick,fastBroken:!!d.fastBroken,gita:!!d.gita,
+        bm:d.bm||'',note:d.note||'',sankalpa:d.sankalpa||'',meals:d.meals||{},
+        altar:{done:(d.altar||[]).length,of:(S.settings.altarItems||[]).length,items:Array.isArray(d.altar)?d.altar:[]},
+        listen:Array.isArray(d.listen)?d.listen:[]
+      };
+    }
+  });
+  S.history=hist;
+  if(!logs||!logs[tk]){
+    S.today=SL.newDay(tk,S.settings.baseTarget,0);
+  }
+  SL.syncTodayCarry(S);
+}
+function seedNewCloudAccount(uid){
+  if(seededUid===uid)return;
+  seededUid=uid;
+  var seedState=SL.blankState(todayKey());
+  seedState.history=SL.seedHistory();
+  SL.migrate(seedState);
+  S=seedState;if(!S.holy)S.holy=BUNDLED_HOLY.slice();
+  var tasks=[Cloud.saveProfile(profilePayload())];
+  Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k)))});
+  Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();toast('Your sadhana account is ready 🙏')}).catch(handleCloudErr);
+}
+function attachCloud(){
+  if(!Cloud)return;
+  Cloud.watchAuth(function(user){
+    if(unsubCloud){unsubCloud();unsubCloud=null}
+    if(!user){
+      seededUid=null;
+      initState();
+      setSyncUi('out','Sign in');
+      renderAll();
+      return;
+    }
+    hideAuthFallback();
+    setSyncUi('busy','Syncing…');
+    var gotProfile=false,gotLogs=false,profileExists=false,logCount=0;
+    function maybeSeed(){
+      if(gotProfile&&gotLogs&&!profileExists&&logCount===0){seedNewCloudAccount(user.uid)}
+    }
+    unsubCloud=Cloud.subscribeSadhana(user,{
+      onProfile:function(data,meta){
+        gotProfile=true;profileExists=!!data;
+        if(data)applyCloudProfile(data);
+        setSyncUi(meta&&meta.fromCache&&!navigator.onLine?'off':'ok');
+        renderView(activeView);
+        maybeSeed();
+      },
+      onDailyLogs:function(logs,meta){
+        gotLogs=true;logCount=Object.keys(logs||{}).length;
+        if(logCount>0||profileExists)applyCloudLogs(logs);
+        setSyncUi(meta&&meta.fromCache&&!navigator.onLine?'off':'ok');
+        renderView(activeView);
+        maybeSeed();
+      },
+      onQuestions:function(qs){
+        S.anjana=qs||[];
+        if(activeView==='guide')renderGuide();
+      },
+      onError:function(err){handleCloudErr(err)}
+    });
+  });
+  window.addEventListener('online',function(){if(Cloud.currentUser)setSyncUi('ok')});
+  window.addEventListener('offline',function(){if(Cloud.currentUser)setSyncUi('off')});
+}
+
 function checkDay(){
-  var prev=S.today.date;
-  if(SL.rollover(S,todayKey())){SL.syncTodayCarry(S);
-    var h=S.history[prev];save();
+  var prev=S.today.date,tk=todayKey();
+  if(SL.rollover(S,tk)){
+    SL.syncTodayCarry(S);
+    var h=S.history[prev];
+    if(Cloud&&Cloud.currentUser){persistDay(prev);persistDay(tk)}
     toast('New day 🙏 '+nice(prev)+' saved: '+h.rounds+'/'+h.target);
     renderAll();scheduleNotifs();
   }
 }
 function vib(p){try{if(navigator.vibrate)navigator.vibrate(p)}catch(e){}}
-function wantWake(){return S.settings.wakeLock&&!$('v-japa').classList.contains('hide')&&document.visibilityState==='visible'}
+function wantWake(){return S.settings.wakeLock&&activeView==='japa'&&document.visibilityState==='visible'}
 function requestWake(){
   if(!('wakeLock' in navigator)||wakeLock||!wantWake())return;
   navigator.wakeLock.request('screen').then(function(l){wakeLock=l;l.addEventListener('release',function(){wakeLock=null})}).catch(function(){});
 }
 function releaseWake(){if(wakeLock){wakeLock.release().catch(function(){});wakeLock=null}}
 
+/* ---------- WhatsApp Sharing Helper ---------- */
+function openWhatsAppDialog(title,message,defaultMentor){
+  var m=(S.settings&&S.settings.mentors)||{};
+  var aUrl=SL.waUrl(m.anjanaPhone,message),rUrl=SL.waUrl(m.rajPhone,message),gUrl=SL.waUrl('',message);
+  var d=$('dlg'),f=$('dlgForm');
+  f.innerHTML='<b>💬 '+esc(title)+'</b>'+
+    '<p class="small" style="margin:6px 0 8px">Opens WhatsApp with your message pre-filled so you can review before sending.</p>'+
+    '<textarea readonly style="min-height:140px;font-family:var(--sans);font-size:13.5px">'+esc(message)+'</textarea>'+
+    '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">'+
+      '<a class="btn s'+(defaultMentor==='anjana'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(aUrl)+'">💬 Anjana'+(m.anjanaPhone?'':' (pick)')+'</a>'+
+      '<a class="btn s'+(defaultMentor==='raj'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(rUrl)+'">💬 Raj'+(m.rajPhone?'':' (pick)')+'</a>'+
+      '<a class="btn s'+(!defaultMentor||defaultMentor==='all'||defaultMentor==='both'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(gUrl)+'">💬 Group / pick chat</a>'+
+    '</div>'+
+    '<div class="row" style="margin-top:10px"><button class="btn s" type="button" id="waCopyBtn">Copy text</button><button class="btn s" value="cancel" formnovalidate>Close</button></div>';
+  d.onclose=null;d.returnValue='';d.showModal();
+  var cb=f.querySelector('#waCopyBtn');if(cb)cb.onclick=function(){copyText(message,'Message copied')};
+}
+
 /* ---------- Japa ---------- */
 function renderJapa(){
   var t=S.today,tot=SL.totalRounds(t),tg=t.target,base=S.settings.baseTarget;
+  var beads=SL.beadsInRound(t.counter),cr=SL.roundsFromCounter(t.counter);
   $('hdrDate').textContent=nice(t.date);
   $('totNum').textContent=tot;
   $('totOf').textContent='of '+tg+' rounds';
   var frac=tg>0?Math.min(1,tot/tg):0;
   $('ringArc').setAttribute('stroke-dashoffset',(314.16*(1-frac)).toFixed(1));
   $('ringArc').classList.toggle('done',tot>=tg&&tg>0);
-  $('beadNum').textContent=SL.beadsInRound(t.counter);
-  var cr=SL.roundsFromCounter(t.counter);
+  $('beadNum').textContent=beads;
+  var mFrac=beads/SL.BEADS;
+  $('malaArc').setAttribute('stroke-dashoffset',(MALA_CIRC*(1-mFrac)).toFixed(1));
+  var ptw=$('ptWhisper');if(ptw)ptw.classList.toggle('fade',beads>0);
   $('padSub').textContent='Counter '+t.counter.toLocaleString()+' · '+cr+' round'+(cr===1?'':'s');
   $('mNum').textContent=t.morning;
-  var mk=t.override?0:tg-base;
-  if(mk>0){$('makeup').textContent='Includes +'+mk+' makeup from yesterday. Gently, no rush.';$('makeup').classList.remove('hide')}else $('makeup').classList.add('hide');
-  if(tot>=tg&&tg>0){$('makeup').textContent='All '+tg+' rounds complete today. Hare Krishna 🙏';$('makeup').classList.remove('hide')}
+  $('undo').disabled=t.counter<=0;
+  $('zenUndo').disabled=t.counter<=0;
+  $('mMinus').disabled=t.morning<=0;
+  $('zenInfo').textContent=tot+' / '+tg+' rounds · '+beads+'/108';
+
+  var mk=t.override?0:tg-base, mkEl=$('makeup');
+  if(tot>=tg&&tg>0){mkEl.textContent='All '+tg+' rounds complete today. Hare Krishna 🙏';mkEl.classList.add('done');mkEl.classList.remove('hide')}
+  else if(mk>0){mkEl.textContent='Includes +'+mk+' makeup from yesterday. Gently, no rush.';mkEl.classList.remove('done');mkEl.classList.remove('hide')}
+  else {mkEl.classList.remove('done');mkEl.classList.add('hide')}
+
   $('gitaChk').checked=!!t.gita;
   if(document.activeElement!==$('bookmark'))$('bookmark').value=S.bookmark||'';
   if(document.activeElement!==$('studyNote'))$('studyNote').value=t.note||'';
-  $('lastRead').textContent=S.bookmark?'Last read: '+S.bookmark:'No bookmark yet';
+  $('lastRead').textContent=S.bookmark?'Last read: BG '+S.bookmark:'No bookmark yet';
   renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();renderListenToday();renderSickNote();
 }
-/* ---------- v4: today extras ---------- */
 function renderToday4(){
   var t=S.today,left=t.target-SL.totalRounds(t),base=S.settings.baseTarget;
   $('toGo').textContent=left>0?left+' round'+(left===1?'':'s')+' to go':'All rounds done 🙏';
-  $('adjTarget').textContent=t.override?'🎯 Today only: '+t.target+' (usual '+base+')':'🎯 Today’s target';
+  $('adjTarget').textContent=t.override?'🎯 Today: '+t.target+' (usual '+base+')':'🎯 Target';
   if(document.activeElement!==$('sankalpa'))$('sankalpa').value=t.sankalpa||'';
-  var m=t.meals||{};
+  var m=t.meals||{}, mc=SL.mealCount(m);
+  $('mealsBadge').textContent=mc+'/3';
+  $('mealsBadge').classList.toggle('done',mc===3);
   $('meals').innerHTML=[['b','Breakfast'],['l','Lunch'],['d','Dinner']].map(function(x){return '<button type="button" class="meal'+(m[x[0]]?' on':'')+'" data-meal="'+x[0]+'"><span class="dot">'+(m[x[0]]?'●':'○')+'</span>'+x[1]+'</button>'}).join('');
   $('openGita').href=SL.gitaUrl(S.settings,S.bookmark);
   $('openGita').target=S.settings.gitaTarget==='readera'?'_self':'_blank';
@@ -1011,15 +1767,34 @@ function renderToday4(){
 function applyTheme(){
   var th=SL.themeFor(S.settings.theme,new Date().getHours());
   document.documentElement.setAttribute('data-theme',th);
-  var meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=th==='day'?'#f7efe1':th==='oled'?'#000000':'#0b1530';
+  var meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=th==='day'?'#f6ede0':th==='oled'?'#000000':'#0a1229';
   var b=$('themeBtn');if(b)b.textContent=(S.settings.theme==='auto'?'Auto · ':'')+({day:'☀️ Day',dusk:'🌆 Dusk',oled:'🌑 OLED'})[th];
 }
+function applyPhonetics(){
+  var show=S.settings.showPhonetics!==false;
+  document.body.classList.toggle('no-phon',!show);
+  var pt=$('phonToggle');if(pt)pt.classList.toggle('on',show);
+  var sp=$('sPhonetics');if(sp)sp.checked=show;
+}
+function setZen(on){
+  document.body.classList.toggle('zen',!!on);
+  if(!on){document.body.classList.remove('dim');var db=$('zenDimBtn');if(db){db.setAttribute('aria-pressed','false');db.classList.remove('p')}}
+  if(on){requestWake();window.scrollTo(0,0)}
+}
+function spawnRipple(ev){
+  if(REDUCED_MOTION||!ev||ev.clientX==null)return;
+  var p=$('pad'),rect=p.getBoundingClientRect(),r=document.createElement('span');
+  r.className='ripple';
+  r.style.left=(ev.clientX-rect.left)+'px';
+  r.style.top=(ev.clientY-rect.top)+'px';
+  p.appendChild(r);
+  setTimeout(function(){r.remove()},520);
+}
 
-/* ---------- v8: on-device prayer audio (IndexedDB only; never uploaded) ---------- */
+/* ---------- On-device prayer audio + persistent mini-player ---------- */
 var AU_DB='sadhanaJapaAudio.v1', AU_STORE='clips', auUrls={}, auPending=null;
 function auOpen(){return new Promise(function(res,rej){var r=indexedDB.open(AU_DB,1);r.onupgradeneeded=function(){if(!r.result.objectStoreNames.contains(AU_STORE))r.result.createObjectStore(AU_STORE,{keyPath:'id'})};r.onsuccess=function(){res(r.result)};r.onerror=function(){rej(r.error)}})}
 function auTx(mode,fn){return auOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction(AU_STORE,mode),st=tx.objectStore(AU_STORE),req=fn(st);if(req){req.onsuccess=function(){res(req.result)};req.onerror=function(){rej(req.error)}}else{tx.oncomplete=function(){res()};tx.onerror=function(){rej(tx.error)}}}).finally(function(){try{db.close()}catch(e){}})})}
-function auGet(id){return auTx('readonly',function(st){return st.get(id)})}
 function auPut(rec){return auTx('readwrite',function(st){return st.put(rec)})}
 function auDel(id){return auTx('readwrite',function(st){return st.delete(id)})}
 function auAll(){return auTx('readonly',function(st){return st.getAll?st.getAll():null}).then(function(all){if(all)return all;return auOpen().then(function(db){return new Promise(function(res,rej){var tx=db.transaction(AU_STORE,'readonly'),st=tx.objectStore(AU_STORE),out=[],c=st.openCursor();c.onsuccess=function(){var cur=c.result;if(cur){out.push(cur.value);cur.continue()}else res(out)};c.onerror=function(){rej(c.error)}}).finally(function(){try{db.close()}catch(e){}})})})}
@@ -1029,28 +1804,83 @@ function auPersist(){try{if(navigator.storage&&navigator.storage.persist)navigat
 function auDock(id){return document.querySelector('.audock[data-prayer="'+id+'"]')}
 function auCard(id){return document.querySelector('details[data-prayer="'+id+'"]')}
 function auSetIndicator(id,has){var card=auCard(id);if(!card)return;var sum=card.querySelector('summary'),ind=sum.querySelector('.auind');if(!ind){ind=document.createElement('span');ind.className='auind';ind.setAttribute('aria-hidden','true');sum.appendChild(ind)}ind.textContent=has?' 🔊':''}
-function auSpeeds(cur){return SL.AUDIO_SPEEDS.map(function(sp){return '<button type="button" class="btn s'+(sp===cur?' on':'')+'" data-sp="'+sp+'">'+sp+'×</button>'}).join('')}
+function auSpeedsHtml(cur){return SL.AUDIO_SPEEDS.map(function(sp){return '<button type="button" class="btn xs'+(sp===cur?' on':'')+'" data-sp="'+sp+'">'+sp+'×</button>'}).join('')}
+function seekBy(audio,delta){
+  if(!audio)return;
+  var dur=audio.duration,t=Math.max(0,(audio.currentTime||0)+delta);
+  if(isFinite(dur)&&dur>0)t=Math.min(dur,t);
+  audio.currentTime=t;
+}
+function syncMediaSession(){
+  if(!('mediaSession' in navigator)||!activeAudio)return;
+  try{
+    navigator.mediaSession.metadata=new MediaMetadata({title:activeAudio.title,artist:'Sadhana Japa'});
+    navigator.mediaSession.playbackState=activeAudio.audio.paused?'paused':'playing';
+    navigator.mediaSession.setActionHandler('play',function(){if(activeAudio)activeAudio.audio.play().catch(function(){})});
+    navigator.mediaSession.setActionHandler('pause',function(){if(activeAudio)activeAudio.audio.pause()});
+    navigator.mediaSession.setActionHandler('seekbackward',function(){if(activeAudio)seekBy(activeAudio.audio,-10)});
+    navigator.mediaSession.setActionHandler('seekforward',function(){if(activeAudio)seekBy(activeAudio.audio,10)});
+  }catch(e){}
+}
+function syncMiniPlayer(){
+  var mp=$('miniPlayer');
+  if(!activeAudio||!activeAudio.audio||!activeAudio.audio.getAttribute('src')){
+    mp.classList.add('hide');document.body.classList.remove('has-mini');return;
+  }
+  var a=activeAudio.audio,dur=a.duration;
+  mp.classList.remove('hide');document.body.classList.add('has-mini');
+  $('mpTitle').textContent=activeAudio.title+(a.loop?' ↻':'');
+  $('mpTime').textContent=SL.fmtClock(a.currentTime)+(isFinite(dur)&&dur>0?' / '+SL.fmtClock(dur):'')+(a.playbackRate!==1?' · '+a.playbackRate+'×':'');
+  $('mpPlay').textContent=a.paused?'▶':'❚❚';
+  $('mpPlay').setAttribute('aria-label',a.paused?'Play':'Pause');
+  syncMediaSession();
+}
 function auEnsureDocks(){
   (SL.PRAYER_CARDS||[]).forEach(function(p){
     var card=auCard(p.id);if(!card||card.querySelector('.audock'))return;
+    var savedSp=(S&&S.settings&&S.settings.audioSpeeds&&S.settings.audioSpeeds[p.id])||1;
     var d=document.createElement('div');d.className='audock';d.dataset.prayer=p.id;
-    d.innerHTML='<div class="aunone"><button type="button" class="btn s auadd">➕ Add audio</button><div class="small">Saved only on this phone, for listening offline.</div></div>'+
+    d.innerHTML='<div class="aunone"><button type="button" class="btn s auadd">➕ Add audio</button><div class="small" style="margin-top:4px">Saved only on this device, for listening offline.</div></div>'+
       '<div class="auhas hide"><div class="auname small"></div><audio preload="metadata" playsinline></audio>'+
-      '<div class="row" style="margin:6px 0 0"><button type="button" class="btn s auplay" aria-label="Play">▶</button><input type="range" class="auseek" min="0" max="1000" value="0" aria-label="Seek"><span class="small autime">0:00</span></div>'+
-      '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn s auloop" aria-pressed="false">↻ Loop</button><span class="auspeeds">'+auSpeeds(1)+'</span><button type="button" class="btn s aureplace">Replace</button><button type="button" class="btn s auremove">Remove</button></div></div>';
+      '<div class="row" style="margin:6px 0 0;gap:6px"><button type="button" class="btn xs auback" aria-label="Back 10 seconds">−10s</button><button type="button" class="btn s auplay" aria-label="Play">▶</button><button type="button" class="btn xs aufwd" aria-label="Forward 10 seconds">+10s</button><input type="range" class="auseek" min="0" max="1000" value="0" aria-label="Seek"><span class="small autime" style="font-variant-numeric:tabular-nums">0:00</span></div>'+
+      '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn xs auloop" aria-pressed="false">↻ Loop</button><span class="auspeeds">'+auSpeedsHtml(savedSp)+'</span><button type="button" class="btn xs aureplace">Replace</button><button type="button" class="btn xs auremove">Remove</button></div></div>';
     card.appendChild(d);
     var audio=d.querySelector('audio'),seek=d.querySelector('.auseek'),play=d.querySelector('.auplay'),time=d.querySelector('.autime'),loop=d.querySelector('.auloop');
-    function tick(){var dur=audio.duration;if(isFinite(dur)&&dur>0){seek.value=String(Math.round(1000*audio.currentTime/dur));time.textContent=SL.fmtClock(audio.currentTime)+' / '+SL.fmtClock(dur)}else time.textContent=SL.fmtClock(audio.currentTime)}
+    audio.playbackRate=savedSp;
+    function tick(){
+      var dur=audio.duration;
+      if(isFinite(dur)&&dur>0){seek.value=String(Math.round(1000*audio.currentTime/dur));time.textContent=SL.fmtClock(audio.currentTime)+' / '+SL.fmtClock(dur)}
+      else time.textContent=SL.fmtClock(audio.currentTime);
+      if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
+    }
     audio.addEventListener('timeupdate',tick);audio.addEventListener('loadedmetadata',tick);audio.addEventListener('durationchange',tick);
-    audio.addEventListener('play',function(){play.textContent='❚❚';play.setAttribute('aria-label','Pause');play.classList.add('on');document.querySelectorAll('#v-guide audio').forEach(function(o){if(o!==audio)o.pause()})});
-    audio.addEventListener('pause',function(){play.textContent='▶';play.setAttribute('aria-label','Play');play.classList.remove('on')});
+    audio.addEventListener('play',function(){
+      play.textContent='❚❚';play.setAttribute('aria-label','Pause');play.classList.add('on');
+      document.querySelectorAll('#v-guide audio').forEach(function(o){if(o!==audio)o.pause()});
+      activeAudio={id:p.id,title:p.title,audio:audio};
+      syncMiniPlayer();
+    });
+    audio.addEventListener('pause',function(){
+      play.textContent='▶';play.setAttribute('aria-label','Play');play.classList.remove('on');
+      if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
+    });
+    audio.addEventListener('ended',function(){if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer()});
     play.onclick=function(){if(audio.paused)audio.play().catch(function(){toast('Could not play this file')});else audio.pause()};
+    d.querySelector('.auback').onclick=function(){seekBy(audio,-10);tick()};
+    d.querySelector('.aufwd').onclick=function(){seekBy(audio,10);tick()};
     seek.oninput=function(){var dur=audio.duration;if(isFinite(dur)&&dur>0)audio.currentTime=(+seek.value/1000)*dur};
-    loop.onclick=function(){audio.loop=!audio.loop;loop.setAttribute('aria-pressed',audio.loop?'true':'false');loop.classList.toggle('on',audio.loop)};
-    d.querySelector('.auspeeds').onclick=function(e){var b=e.target.closest('[data-sp]');if(!b)return;audio.playbackRate=+b.dataset.sp;d.querySelectorAll('.auspeeds button').forEach(function(x){x.classList.toggle('on',x===b)})};
+    loop.onclick=function(){audio.loop=!audio.loop;loop.setAttribute('aria-pressed',audio.loop?'true':'false');loop.classList.toggle('on',audio.loop);if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer()};
+    d.querySelector('.auspeeds').onclick=function(e){
+      var b=e.target.closest('[data-sp]');if(!b)return;
+      var sp=+b.dataset.sp;audio.playbackRate=sp;
+      S.settings.audioSpeeds=S.settings.audioSpeeds||{};S.settings.audioSpeeds[p.id]=sp;
+      if(Cloud&&Cloud.currentUser)persistProfile();
+      d.querySelectorAll('.auspeeds button').forEach(function(x){x.classList.toggle('on',x===b)});
+      if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
+    };
     d.querySelector('.auadd').onclick=function(){auPick(p.id)};
     d.querySelector('.aureplace').onclick=function(){auPick(p.id)};
-    d.querySelector('.auremove').onclick=function(){if(!confirm('Remove the audio from this prayer? The file is only on this phone, so this cannot be undone.'))return;auRemove(p.id)};
+    d.querySelector('.auremove').onclick=function(){if(!confirm('Remove the audio from this prayer? The file is only on this device, so this cannot be undone.'))return;auRemove(p.id)};
   });
 }
 function auShow(id,rec){
@@ -1059,19 +1889,54 @@ function auShow(id,rec){
   d.querySelector('.aunone').classList.toggle('hide',has);
   d.querySelector('.auhas').classList.toggle('hide',!has);
   auSetIndicator(id,has);
-  if(!has){var a=d.querySelector('audio');if(a){a.pause();a.removeAttribute('src');a.load()}return}
+  if(!has){
+    var a=d.querySelector('audio');
+    if(a){a.pause();a.removeAttribute('src');a.load()}
+    if(activeAudio&&activeAudio.id===id){activeAudio=null;syncMiniPlayer()}
+    return;
+  }
   d.querySelector('.auname').textContent=(rec.name||'Audio')+' · '+SL.fmtBytes(rec.size||(rec.blob&&rec.blob.size)||0);
   var audio=d.querySelector('audio'), src=auSrc(rec);
-  if(audio.getAttribute('src')!==src){var keepT=audio.currentTime,keepR=audio.playbackRate,keepL=audio.loop,was= !audio.paused&&audio.getAttribute('src');audio.src=src;audio.playbackRate=keepR||1;audio.loop=!!keepL;d.querySelector('.auloop').classList.toggle('on',audio.loop)}
+  var savedSp=(S&&S.settings&&S.settings.audioSpeeds&&S.settings.audioSpeeds[id])||1;
+  if(audio.getAttribute('src')!==src){
+    var keepL=audio.loop;audio.src=src;audio.playbackRate=savedSp;audio.loop=!!keepL;
+    d.querySelector('.auloop').classList.toggle('on',audio.loop);
+    d.querySelectorAll('.auspeeds button').forEach(function(x){x.classList.toggle('on',+x.dataset.sp===savedSp)});
+  }
+}
+function applyGuideFilter(){
+  var audioCount=Object.keys(auHaveIds).length,shown=0;
+  var gf=$('guideFilter');
+  if(gf){
+    var bAll=gf.querySelector('[data-gf=all]'),bAu=gf.querySelector('[data-gf=audio]');
+    if(bAll)bAll.classList.toggle('on',guideFilterMode==='all');
+    if(bAu){bAu.textContent='With audio ('+audioCount+')';bAu.classList.toggle('on',guideFilterMode==='audio')}
+  }
+  (SL.PRAYER_CARDS||[]).forEach(function(p){
+    var card=auCard(p.id);if(!card)return;
+    var ok=guideFilterMode==='all'||!!auHaveIds[p.id];
+    card.classList.toggle('hide',!ok);
+    if(ok)shown++;
+  });
+  var empty=$('guideEmptyAudio');if(empty)empty.classList.toggle('hide',!(guideFilterMode==='audio'&&shown===0));
+  syncExpandToggle();
+}
+function syncExpandToggle(){
+  var btn=$('expandToggle');if(!btn)return;
+  var cards=[].slice.call(document.querySelectorAll('#v-guide details[data-prayer]:not(.hide)'));
+  var allOpen=cards.length>0&&cards.every(function(c){return c.open});
+  btn.textContent=allOpen?'Collapse all':'Expand all';
 }
 function auRefresh(){
   auEnsureDocks();
   return auAll().then(function(list){
     var have={};(list||[]).forEach(function(rec){if(rec&&rec.id){have[rec.id]=rec;auShow(rec.id,rec)}});
+    auHaveIds={};Object.keys(have).forEach(function(k){auHaveIds[k]=true});
     (SL.PRAYER_CARDS||[]).forEach(function(p){if(!have[p.id])auShow(p.id,null)});
     var bytes=(list||[]).reduce(function(n,r){return n+(r.size||(r.blob&&r.blob.size)||0)},0),n=(list||[]).length,el=$('auUsage');
-    if(el)el.textContent=n?('This phone is holding '+n+' prayer recording'+(n===1?'':'s')+' ('+SL.fmtBytes(bytes)+').'):'No prayer audio is stored on this phone yet.';
+    if(el)el.textContent=n?('This device is holding '+n+' prayer recording'+(n===1?'':'s')+' ('+SL.fmtBytes(bytes)+').'):'No prayer audio is stored on this device yet.';
     if(n)auPersist();
+    applyGuideFilter();
   }).catch(function(){var el=$('auUsage');if(el)el.textContent='Audio storage is not available in this browser.';});
 }
 function auPick(id){auPending=id;$('auFile').click()}
@@ -1079,47 +1944,78 @@ function auSave(id,file){
   if(!SL.isAudioFile(file.name,file.type)){toast('Please choose an audio file (MP3 or M4A is fine)');return}
   var rec={id:id,name:file.name,type:file.type||'audio/mpeg',size:file.size,added:Date.now(),blob:file};
   auRevoke(id);
-  auPut(rec).then(function(){auPersist();auShow(id,rec);auRefresh();toast('Audio saved on this phone')}).catch(function(){toast('Could not save the audio on this phone')});
+  auPut(rec).then(function(){auPersist();auShow(id,rec);auRefresh();toast('Audio saved on this device')}).catch(function(){toast('Could not save the audio on this device')});
 }
 function auRemove(id){var d=auDock(id),a=d&&d.querySelector('audio');if(a){a.pause();a.removeAttribute('src');a.load()}auRevoke(id);auDel(id).then(function(){auShow(id,null);auRefresh();toast('Audio removed')})}
+function mentorLabel(m){return m==='anjana'?'Anjana':m==='raj'?'Raj':'Anjana & Raj'}
 function renderGuide(){
   var q=S.anjana||[];
-  $('qList').innerHTML=q.map(function(x,i){return '<div class="qa'+(x.done?' done':'')+'"><input type="checkbox" data-q="'+i+'"'+(x.done?' checked':'')+'><span style="flex:1">'+esc(x.text)+'</span><span class="small">'+esc(x.added?nice(x.added):'')+'</span><button type="button" class="btn s" data-qdel="'+i+'">✕</button></div>'}).join('')||'<div class="small" style="margin-top:6px">No questions yet.</div>';
-  auRefresh();
+  var filtered=q.map(function(x,i){return {x:x,i:i}}).filter(function(o){
+    if(qFilterMode==='all')return true;
+    var m=o.x.mentor||'both';
+    return m===qFilterMode||m==='both';
+  });
+  var openCount=filtered.filter(function(o){return !o.x.done}).length;
+  var qc=$('qCount');if(qc){qc.textContent=openCount+' open';qc.classList.toggle('done',filtered.length>0&&openCount===0)}
+  var qf=$('qFilter');if(qf)qf.querySelectorAll('[data-qf]').forEach(function(b){b.classList.toggle('on',b.dataset.qf===qFilterMode)});
+  $('qList').innerHTML=filtered.map(function(o){
+    var x=o.x,i=o.i;
+    return '<div class="qa'+(x.done?' done':'')+'"><input type="checkbox" data-q="'+i+'"'+(x.done?' checked':'')+'><span style="flex:1"><span class="mtag">'+esc(mentorLabel(x.mentor))+'</span>'+esc(x.text)+'</span><span class="small">'+esc(x.added?nice(x.added):'')+'</span><button type="button" class="btn xs" data-qdel="'+i+'" aria-label="Delete question">✕</button></div>';
+  }).join('')||'<div class="small" style="margin-top:6px">No questions here yet.</div>';
+  applyPhonetics();
+  applyGuideFilter();
 }
-function copyText(text,okMsg){
+function copyText(text,okMsg,onOk){
   function shown(){$('impText').value=text;toast('Copy failed. The text is in Settings › Backup')}
-  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(function(){toast(okMsg)},shown);else shown();
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(function(){toast(okMsg);if(onOk)onOk()},shown);else shown();
 }
-/* ---------- v2: chime ---------- */
+
+/* ---------- Chime ---------- */
 function audio(){try{if(!actx){var C=window.AudioContext||window.webkitAudioContext;if(!C)return null;actx=new C()}if(actx.state==='suspended')actx.resume();return actx}catch(e){return null}}
 function chime(){var c=audio();if(!c)return;var t0=c.currentTime+0.02;
   [[528,0.22,3.2],[1056,0.08,2.2],[1584,0.04,1.4],[792,0.06,2.6]].forEach(function(p){var o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=p[0];
     g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(p[1],t0+0.015);g.gain.exponentialRampToValueAtTime(0.0001,t0+p[2]);o.connect(g);g.connect(c.destination);o.start(t0);o.stop(t0+p[2]+0.05)})}
-/* ---------- v2: Ekadashi / festival / backup cards ---------- */
+
+/* ---------- Ekadashi / festival / backup / altar / verse ---------- */
 function renderDayCards(){
-  var k=S.today.date,h=SL.holyToday(S.holy,k),out='';
-  if(h.breakfast){var e=h.breakfast;out+='<div class="ek"><h3>🌅 Break your fast this morning</h3>'+esc(e.name)+' ends today. '+(e.bfStart?'Break fast between <b>'+SL.fmt12(e.bfStart)+(e.bfEnd?'</b> and <b>'+SL.fmt12(e.bfEnd):'</b> or later')+'</b> (Lubbock time).':'Break fast after sunrise.')+
-    '<div class="small" style="margin-top:6px">Simple is perfect: a little offered prasadam with grains, like rice or toast, is enough to break it properly.</div></div>'}
-  if(h.fast){var f=h.fast;out+='<div class="ek"><h3>🪔 Ekadashi today: '+esc(f.name)+'</h3>No grains, beans, or legumes today (ISKCON standard). Avoid:<ul>'+
-    '<li>Grains: rice, wheat, corn, oats, barley, and flour made from them</li><li>Beans, lentils (dal), peas, and soy, including tofu and soy sauce</li><li>Certain spices: asafoetida (hing), and as usual, no onion or garlic</li></ul>'+
-    'Fruits, vegetables, milk products, nuts, and potatoes are fine. A good day for a few extra rounds, or hearing a class or kirtan.'+
-    (f.breakDate?'<div class="small" style="margin-top:6px">Break fast '+nice(f.breakDate)+(f.bfStart?', '+SL.fmt12(f.bfStart)+(f.bfEnd?' – '+SL.fmt12(f.bfEnd):' or later'):'')+'.</div>':'')+'</div>'}
+  var k=S.today.date,h=SL.holyToday(S.holy,k),out='',base=S.settings.baseTarget||16;
+  if(h.breakfast&&!S.today.fastBroken){
+    var e=h.breakfast;
+    out+='<div class="ek"><h3>🌅 Break your fast this morning</h3>'+esc(e.name)+' ends today. '+(e.bfStart?'Break fast between <b>'+SL.fmt12(e.bfStart)+(e.bfEnd?'</b> and <b>'+SL.fmt12(e.bfEnd):'</b> or later')+'</b> (Lubbock time).':'Break fast after sunrise.')+
+      '<div class="small" style="margin-top:6px">Simple is perfect: a little offered prasadam with grains, like rice or toast, is enough to break it properly.</div>'+
+      '<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs p" id="bfDone" type="button">✓ Fast broken</button></div></div>';
+  }
+  if(h.fast){
+    var f=h.fast,ekTarget=base+4,ekSet=S.today.target>=ekTarget;
+    out+='<div class="ek"><h3>🪔 Ekadashi today: '+esc(f.name)+'</h3>No grains, beans, or legumes today (ISKCON standard). Avoid:<ul>'+
+      '<li>Grains: rice, wheat, corn, oats, barley, and flour made from them</li><li>Beans, lentils (dal), peas, and soy, including tofu and soy sauce</li><li>Certain spices: asafoetida (hing), and as usual, no onion or garlic</li></ul>'+
+      'Fruits, vegetables, milk products, nuts, and potatoes are fine. A good day for a few extra rounds, or hearing a class or kirtan.'+
+      '<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs'+(ekSet?'':' p')+'" id="ekPlus4" type="button">'+(ekSet?'✓ Target set to '+S.today.target+' rounds':'🎯 +4 Ekadashi rounds ('+ekTarget+')')+'</button></div>'+
+      (f.breakDate?'<div class="small" style="margin-top:6px">Break fast '+nice(f.breakDate)+(f.bfStart?', '+SL.fmt12(f.bfStart)+(f.bfEnd?' – '+SL.fmt12(f.bfEnd):' or later'):'')+'.</div>':'')+'</div>';
+  }
   h.festivals.forEach(function(e){out+='<div class="ek"><h3>🌸 Today: '+esc(e.name)+'</h3>'+(e.desc?esc(e.desc)+'. ':'')+(e.fast?esc(e.fast)+'.':'')+'</div>'});
-  if(SL.backupDue(k,S.lastExport,S.backupSnooze)){out+='<div class="banner">💾 Back up your japa history'+(S.lastExport?' (last saved '+nice(S.lastExport)+')':'')+'.<div class="row" style="margin:8px 0 0"><button class="btn s p" id="bkNow" type="button">Back up now</button><button class="btn s" id="bkLater" type="button">Later</button></div></div>'}
+  if(!(Cloud&&Cloud.currentUser)&&SL.backupDue(k,S.lastExport,S.backupSnooze)){
+    out+='<div class="banner">☁️ Sign in with Google to back up and sync automatically across your devices.<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs p" id="bkSignIn" type="button">Sign in with Google</button><button class="btn xs" id="bkLater" type="button">Later</button></div></div>';
+  }
   $('dayCards').innerHTML=out;
-  var b=$('bkNow');if(b){b.onclick=exportData;$('bkLater').onclick=function(){S.backupSnooze=k;save();renderDayCards()}}
+  var bf=$('bfDone');if(bf)bf.onclick=function(){S.today.fastBroken=true;renderDayCards();persistDay(S.today.date);toast('Fast broken · Hare Krishna 🙏')};
+  var ekb=$('ekPlus4');if(ekb)ekb.onclick=function(){S.today.target=base+4;S.today.override=true;renderJapa();persistDay(S.today.date);toast('Ekadashi target: '+(base+4)+' rounds 🪔')};
+  var bs=$('bkSignIn');if(bs)bs.onclick=function(){ensureAuth()};
+  var bl=$('bkLater');if(bl)bl.onclick=function(){S.backupSnooze=k;renderDayCards();if(Cloud&&Cloud.currentUser)persistProfile()};
 }
 function renderAltar(){
-  var items=S.settings.altarItems||[];
+  var items=S.settings.altarItems||[],done=items.filter(function(it){return !!(S.today.altar&&S.today.altar[it])}).length;
+  var ab=$('altarBadge');
+  if(ab){ab.textContent=items.length?(done===items.length?'✓ '+done+'/'+items.length:done+'/'+items.length):'0';ab.classList.toggle('done',items.length>0&&done===items.length)}
   $('altarList').innerHTML=items.map(function(it,i){return '<label class="chk"><input type="checkbox" data-ai="'+i+'"'+(S.today.altar[it]?' checked':'')+'> '+esc(it)+'</label>'}).join('')||'<div class="small">Add items in Settings.</div>';
 }
 function renderVerse(){
   if(typeof GITA_VERSES==='undefined')return;var v=GITA_VERSES[SL.verseIndex(S.today.date,GITA_VERSES.length)];
-  $('verse').innerHTML='Verse of the day: <b>BG '+v[0]+'.'+v[1]+'</b> · <a href="'+SL.vedabaseUrl(v[0],v[1])+'" target="_blank" rel="noopener">Read on Vedabase ↗</a>';
+  $('verse').innerHTML='Verse of the day · <b>BG '+v[0]+'.'+v[1]+'</b> <a href="'+SL.vedabaseUrl(v[0],v[1])+'" target="_blank" rel="noopener" style="margin-left:6px">Read on Vedabase ↗</a>';
 }
-/* ---------- v2: backup export (share sheet when available) ---------- */
-function markExported(){S.lastExport=todayKey();S.backupSnooze=null;save();renderDayCards();toast('Backup saved 🙏')}
+
+/* ---------- Backup export ---------- */
+function markExported(){S.lastExport=todayKey();S.backupSnooze=null;renderDayCards();if(Cloud&&Cloud.currentUser)persistProfile();toast('Backup saved 🙏')}
 function download(name,text,type){var blob=new Blob([text],{type:type}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1500)}
 function shareOrDownload(name,text,type,title,done){
   var file=null;try{file=new File([text],name,{type:type})}catch(e){}
@@ -1127,7 +2023,8 @@ function shareOrDownload(name,text,type,title,done){
   else{download(name,text,type);done()}
 }
 function exportData(){shareOrDownload('sadhana-japa-backup-'+todayKey()+'.json',JSON.stringify(S,null,1),'application/json','Sadhana Japa backup',markExported)}
-/* ---------- v2: reminders ---------- */
+
+/* ---------- Reminders ---------- */
 function icsStamp(){return new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z')}
 function clearNotifs(){notifTimers.forEach(clearTimeout);notifTimers=[]}
 function swReg(){return ('serviceWorker' in navigator)?navigator.serviceWorker.getRegistration():Promise.resolve(null)}
@@ -1156,10 +2053,9 @@ function curPlan(){var ty=SL.dayType(S.today.date,S.settings.dayTypes);return {t
 function nowMin(){var d=new Date();return d.getHours()*60+d.getMinutes()}
 function renderNext(){
   var cp=curPlan(),st=SL.blockStatus(cp.plan,nowMin()),b=cp.plan[st.index],h='';
-  if(st.state==='now')h='<div class="lbl">Now</div><div class="what">'+esc(b.label)+'</div><div class="small">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+'</div>';
-  else if(st.state==='next')h='<div class="lbl">Next</div><div class="what">'+esc(b.label)+'</div><div class="small">at '+SL.fmt12(b.start)+'</div>';
-  else{var tk=SL.addDays(S.today.date,1),tp=S.settings.plans[SL.dayType(tk,S.settings.dayTypes)]||[],w=tp[0];h='<div class="lbl">Rest well</div><div class="what">Tomorrow</div><div class="small">'+(w?esc(w.label)+' '+SL.fmt12(w.start):'')+'</div>'}
-  h+='<div class="small" style="margin-top:4px">'+TYPES[cp.type]+'</div>';
+  if(st.state==='now')h='<div class="lbl">Now · '+TYPES[cp.type]+'</div><div class="what">'+esc(b.label)+'</div><div class="small">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+'</div>';
+  else if(st.state==='next')h='<div class="lbl">Next · '+TYPES[cp.type]+'</div><div class="what">'+esc(b.label)+'</div><div class="small">at '+SL.fmt12(b.start)+'</div>';
+  else{var tk=SL.addDays(S.today.date,1),tp=S.settings.plans[SL.dayType(tk,S.settings.dayTypes)]||[],w=tp[0];h='<div class="lbl">Rest well · '+TYPES[cp.type]+'</div><div class="what">Tomorrow</div><div class="small">'+(w?esc(w.label)+' '+SL.fmt12(w.start):'')+'</div>'}
   $('nextBox').innerHTML=h;
 }
 function holyLine(x){
@@ -1176,12 +2072,31 @@ function renderBanner(){
 }
 function tap(ev){
   if(ev&&ev.button>0)return;
-  var res=SL.tapBead(S.today,Date.now(),S.paceLog);
+  var now=Date.now();
+  if(S.settings.tapGuard&&now-lastTapMs<1500)return;
+  lastTapMs=now;
+  spawnRipple(ev);
+  var res=SL.tapBead(S.today,now,S.paceLog);
   var done=res.completed;
-  if(done){if(S.settings.vibRound)vib([180,90,180]);if(S.settings.chimeRound)chime();var p=$('pad');p.classList.add('flash');setTimeout(function(){p.classList.remove('flash')},500);
-    var tot=SL.totalRounds(S.today);toast(tot>=S.today.target?'Round complete. All '+S.today.target+' done today 🙏':'Round complete · '+tot+' of '+S.today.target);}
-  else if(S.settings.vibBead)vib(12);
-  save();renderJapa();requestWake();
+  if(done){
+    if(S.settings.vibRound)vib([180,90,180]);
+    if(S.settings.chimeRound)chime();
+    var p=$('pad');p.classList.add('flash');
+    $('malaArc').setAttribute('stroke-dashoffset','0');
+    setTimeout(function(){p.classList.remove('flash');renderJapa()},550);
+    var tot=SL.totalRounds(S.today);
+    toast(tot>=S.today.target?'Round complete. All '+S.today.target+' done today 🙏':'Round complete · '+tot+' of '+S.today.target);
+    persistTodayDebounced(true);
+    $('totNum').textContent=tot;$('beadNum').textContent=0;
+    var frac=S.today.target>0?Math.min(1,tot/S.today.target):0;
+    $('ringArc').setAttribute('stroke-dashoffset',(314.16*(1-frac)).toFixed(1));
+    $('ringArc').classList.toggle('done',tot>=S.today.target&&S.today.target>0);
+    $('zenInfo').textContent=tot+' / '+S.today.target+' rounds · 0/108';
+    requestWake();
+    return;
+  }
+  if(S.settings.vibBead)vib(12);
+  renderJapa();persistTodayDebounced(false);requestWake();
 }
 
 /* ---------- Plan ---------- */
@@ -1208,12 +2123,40 @@ function renderHoly(){
   $('holyList').innerHTML=h||'<p class="small">No upcoming dates. Add some in Settings.</p>';
 }
 
-/* ---------- History ---------- */
+/* ---------- History, Trends & Journal ---------- */
 function dayRec(k){if(k===S.today.date)return {rounds:SL.totalRounds(S.today),target:S.today.target};return S.history[k]}
+function renderHistDetail(){
+  var box=$('heatDetail');if(!box)return;
+  if(!selectedHistDate){box.classList.add('hide');return}
+  var all=SL.allDays(S.history,S.today),k=selectedHistDate,r=all[k];
+  var base=S.settings.baseTarget||16,rounds=r?(r.rounds||0):0,target=(r&&r.target)||base,sick=SL.isSick(S,k);
+  var status=sick?'🤒 Sick day':(r&&SL.isComplete(r))?'✓ Complete':rounds>0?'Partial':'Not logged';
+  var meta=[];
+  if(r&&r.bm)meta.push('📖 BG '+esc(r.bm));
+  else if(r&&r.gita)meta.push('📖 Gītā study');
+  var mc=SL.mealCount(r&&r.meals);if(mc>0)meta.push('🍽 '+mc+'/3 meals');
+  var lm=SL.listenMinutes(SL.listenList(S,k));if(lm>0)meta.push('🎧 '+SL.fmtMinutes(lm));
+  var extra='';
+  if(r&&r.sankalpa)extra+='<div class="small" style="margin-top:4px">🌅 '+esc(r.sankalpa)+'</div>';
+  if(r&&r.note)extra+='<div class="small" style="margin-top:2px">📝 '+esc(r.note)+'</div>';
+  box.innerHTML='<div class="hdetail-top"><div><b>'+nice(k)+'</b> · '+rounds+'/'+target+' rounds <span class="pill'+(r&&SL.isComplete(r)?' done':'')+'" style="margin-left:4px">'+status+'</span></div>'+
+    '<button type="button" class="btn xs" data-heditday="'+k+'">Edit</button></div>'+
+    (meta.length?'<div class="small">'+meta.join(' · ')+'</div>':'')+extra;
+  box.classList.remove('hide');
+}
+function renderJournal(){
+  var list=SL.journalEntries(S.history,S.today,journalQuery);
+  var jc=$('journalCount');if(jc)jc.textContent=String(list.length);
+  var el=$('journalList');if(!el)return;
+  el.innerHTML=list.slice(0,25).map(function(x){
+    return '<div class="jentry" data-jday="'+x.date+'"><div class="jentry-hd"><b>'+nice(x.date)+'</b><span class="small">'+x.rounds+'/'+x.target+(x.bm?' · BG '+esc(x.bm):'')+(x.sick?' · 🤒':'')+'</span></div>'+
+      (x.sankalpa?'<div style="font-size:14px;margin-top:3px">🌅 '+esc(x.sankalpa)+'</div>':'')+
+      (x.note?'<div class="small" style="margin-top:2px;color:var(--text)">'+esc(x.note)+'</div>':'')+'</div>';
+  }).join('')||'<div class="small">No journal entries match yet. Add a sankalpa, Gītā bookmark, or study note on the Japa tab.</div>';
+}
 function renderHist(){
-  var s=SL.streak(S.history,S.today),tot=SL.totalRounds(S.today);
+  var s=SL.streak(S.history,S.today);
   var msg=s>0?'<b style="font-size:20px;color:var(--gold)">'+s+'</b> day'+(s===1?'':'s')+' in a row with all rounds complete 🌼':'Every round is precious. Today is a fresh start 🌱';
-  var all=0;Object.keys(S.history).forEach(function(k){all+=S.history[k].rounds||0});all+=tot;
   var ek=S.holy.filter(function(e){return e.type==='ekadashi'}).map(function(e){return e.date}).concat(['2026-11-20']);
   var st=SL.stats(S.history,S.today,ek);
   $('streakBox').innerHTML=msg+'<div class="statgrid" style="margin-top:10px">'+
@@ -1221,11 +2164,44 @@ function renderHist(){
     '<div class="stat"><b>'+st.mantras.toLocaleString()+'</b><span>mahā-mantras chanted</span></div>'+
     '<div class="stat"><b>'+st.current+'</b><span>current streak (days)</span></div>'+
     '<div class="stat"><b>'+st.longest+'</b><span>longest streak</span></div></div>'+
+    '<div class="statgrid tri" style="margin-top:8px">'+
+    '<div class="stat sm"><b>'+st.avg7+'</b><span>7-day avg</span></div>'+
+    '<div class="stat sm"><b>'+st.compRate30+'%</b><span>30-day goal rate</span></div>'+
+    '<div class="stat sm"><b>'+(st.totalListenMin?SL.fmtMinutes(st.totalListenMin):st.gitaDays+'d')+'</b><span>'+(st.totalListenMin?'total hearing':'Gītā days')+'</span></div></div>'+
     (st.kartik?'<div class="banner" style="margin:10px 0 0">🪔 K\u0101rtik 2026 (Oct 26 \u2013 Nov 24): <b>'+st.kartik+'</b> rounds over '+st.kartikDays+' days</div>':'');
-  $('heat').innerHTML=SL.heat(S.history,S.today,30).map(function(c){return '<i class="l'+c.level+(c.date===S.today.date?' t':'')+'" title="'+c.date+': '+c.rounds+'/'+c.target+'"></i>'}).join('');
-  $('badges').innerHTML=st.badges.map(function(b){return '<span class="badge'+(b.got?' got':'')+'">'+(b.got?'🏅 ':'○ ')+esc(b.name)+'</span>'}).join('');
+
+  var tr=SL.trends(S.history,S.today,14),base=S.settings.baseTarget||16;
+  var maxR=Math.max(base,16);tr.forEach(function(x){if(x.rounds>maxR)maxR=x.rounds});
+  var goalPct=Math.round((base/maxR)*100);
+  $('trendSub').textContent='30-day avg '+st.avg30+' · goal '+base;
+  $('trendBars').innerHTML='<div class="trend-goal" style="bottom:'+Math.max(18,Math.round(goalPct*0.82+16))+'px" title="Daily goal: '+base+'"></div>'+
+    tr.map(function(x){
+      var pct=x.rounds>0?Math.max(6,Math.round((x.rounds/maxR)*100)):3;
+      var cls=x.sick?'sick':x.complete?'full':x.rounds>0?'part':'';
+      var isT=x.date===S.today.date,isSel=x.date===selectedHistDate;
+      return '<button type="button" class="tbar-col'+(isT?' today':'')+(isSel?' sel':'')+'" data-hk="'+x.date+'" title="'+nice(x.date)+': '+x.rounds+'/'+x.target+'">'+
+        '<div class="tbar-track"><div class="tbar '+cls+'" style="height:'+pct+'%"></div></div>'+
+        '<span class="tbar-lbl">'+(+x.date.slice(8))+'</span></button>';
+    }).join('');
+
+  var hm=SL.heat(S.history,S.today,30);
+  $('heat').innerHTML=hm.map(function(c){
+    var cls='l'+c.level+(c.sick?' sick':'')+(c.date===S.today.date?' t':'')+(c.date===selectedHistDate?' sel':'');
+    var dot=(c.listenMin>0||c.gita)?'<span class="hdot" aria-hidden="true"></span>':'';
+    return '<button type="button" class="'+cls+'" data-hk="'+c.date+'" aria-label="'+nice(c.date)+': '+c.rounds+' of '+c.target+' rounds'+(c.sick?', sick day':'')+'" title="'+nice(c.date)+': '+c.rounds+'/'+c.target+(c.sick?' (sick)':'')+'">'+dot+'</button>';
+  }).join('');
+  renderHistDetail();
+
+  var gotCount=st.badges.filter(function(b){return b.got}).length;
+  var bc=$('badgeCount');if(bc){bc.textContent=gotCount+'/'+st.badges.length;bc.classList.toggle('done',gotCount===st.badges.length)}
+  $('badges').innerHTML=st.badges.map(function(b){return '<span class="badge'+(b.got?' got':'')+'"'+(b.when?' title="Earned '+nice(b.when)+'"':'')+'>'+(b.got?'🏅 ':'○ ')+esc(b.name)+'</span>'}).join('');
+
   var ms=Object.keys(st.months).sort().reverse();
-  $('monthTotals').innerHTML='<b>Monthly totals</b>'+ms.map(function(m){return '<div class="hol"><div style="flex:1">'+MONTHS_L[+m.slice(5)-1]+' '+m.slice(0,4)+'</div><b>'+st.months[m]+'</b></div>'}).join('');
+  $('monthTotals').innerHTML='<b>Monthly totals</b>'+ms.map(function(m){
+    var ml=st.monthListen&&st.monthListen[m];
+    return '<div class="hol"><div style="flex:1">'+MONTHS_L[+m.slice(5)-1]+' '+m.slice(0,4)+(ml?' <span class="small">· 🎧 '+SL.fmtMinutes(ml)+'</span>':'')+'</div><b>'+st.months[m]+'</b></div>';
+  }).join('');
+
   if(!calMonth)calMonth=S.today.date.slice(0,7);
   var y=+calMonth.slice(0,4),mo=+calMonth.slice(5,7);
   $('calTitle').textContent=MONTHS_L[mo-1]+' '+y;
@@ -1241,166 +2217,322 @@ function renderHist(){
     if(k===S.today.date)cls+=' today';
     h+='<button type="button" class="'+cls+'" data-k="'+k+'"><span class="dn">'+d+'</span><span class="r">'+(r?r.rounds+'/'+r.target:'')+(sick?'🤒':'')+lis+'</span></button>'}
   $('cal').innerHTML=h;
-  $('calSum').textContent=sum?sum+' rounds this month · '+full+' full day'+(full===1?'':'s'):'Nothing logged this month yet.';
+  $('calSum').textContent=sum?sum+' round'+(sum===1?'':'s')+' this month · '+full+' full day'+(full===1?'':'s'):'Nothing logged this month yet.';
+  renderJournal();
 }
 
 /* ---------- Settings ---------- */
 function renderSet(){
-  $('sBase').value=S.settings.baseTarget;$('sVibBead').checked=S.settings.vibBead;$('sVibRound').checked=S.settings.vibRound;$('sWake').checked=S.settings.wakeLock;$('sTheme').value=S.settings.theme;$('sGita').value=S.settings.gitaTarget;$('sGitaUrl').value=S.settings.gitaCustomUrl||'';$('sGitaUrlWrap').classList.toggle('hide',S.settings.gitaTarget!=='custom');$('sChimeRound').checked=S.settings.chimeRound;$('sChimeBlocks').checked=S.settings.chimeBlocks;
-  $('altarEdit').innerHTML=(S.settings.altarItems||[]).map(function(it,i){return '<div class="hol"><div style="flex:1">'+esc(it)+'</div><button type="button" class="btn s" data-adel="'+i+'">✕</button></div>'}).join('');
+  $('sBase').value=S.settings.baseTarget;$('sTapGuard').checked=!!S.settings.tapGuard;$('sVibBead').checked=S.settings.vibBead;$('sVibRound').checked=S.settings.vibRound;$('sWake').checked=S.settings.wakeLock;$('sTheme').value=S.settings.theme;$('sPhonetics').checked=S.settings.showPhonetics!==false;$('sGita').value=S.settings.gitaTarget;$('sGitaUrl').value=S.settings.gitaCustomUrl||'';$('sGitaUrlWrap').classList.toggle('hide',S.settings.gitaTarget!=='custom');$('sChimeRound').checked=S.settings.chimeRound;$('sChimeBlocks').checked=S.settings.chimeBlocks;
+  var m=S.settings.mentors||{};
+  if(document.activeElement!==$('sAnjanaPhone'))$('sAnjanaPhone').value=m.anjanaPhone||'';
+  if(document.activeElement!==$('sRajPhone'))$('sRajPhone').value=m.rajPhone||'';
+  $('altarEdit').innerHTML=(S.settings.altarItems||[]).map(function(it,i){return '<div class="hol"><div style="flex:1">'+esc(it)+'</div><button type="button" class="btn xs" data-adel="'+i+'" aria-label="Remove item">✕</button></div>'}).join('');
   var h='';Object.keys(TYPES).forEach(function(t){h+='<button type="button" data-t="'+t+'" class="'+(t===planEditType?'on':'')+'">'+(t==='weekend'?'Weekend':TYPES[t])+'</button>'});
   $('planEditSeg').innerHTML=h;
-  $('planEdit').innerHTML=(S.settings.plans[planEditType]||[]).map(function(b,i){return '<div class="blkedit" data-i="'+i+'"><input type="text" data-f="label" value="'+esc(b.label)+'"><input type="time" data-f="start" value="'+esc(b.start)+'"><input type="time" data-f="end" value="'+esc(b.end)+'"><button type="button" class="btn s" data-del="'+i+'" aria-label="Delete block">✕</button></div>'}).join('');
+  $('planEdit').innerHTML=(S.settings.plans[planEditType]||[]).map(function(b,i){return '<div class="blkedit" data-i="'+i+'"><input type="text" data-f="label" value="'+esc(b.label)+'"><input type="time" data-f="start" value="'+esc(b.start)+'"><input type="time" data-f="end" value="'+esc(b.end)+'"><button type="button" class="btn xs" data-del="'+i+'" aria-label="Delete block">✕</button></div>'}).join('');
   var ch='';['weekday','late','weekend'].forEach(function(t){ch+='<button type="button" data-t="'+t+'" class="'+(t===calType?'on':'')+'">'+(t==='weekend'?'Weekend':TYPES[t])+'</button>'});$('calSeg').innerHTML=ch;
   var ck=SL.nextDateOfType(calType,S.today.date,S.settings.dayTypes);
-  $('calLinks').innerHTML=(S.settings.plans[calType]||[]).map(function(b){return '<div class="hol"><div class="dt">'+SL.fmt12(b.start)+'</div><div style="flex:1">'+esc(b.label)+'</div><a class="btn s" target="_blank" rel="noopener" href="'+esc(SL.gcalLink(b,calType,ck))+'">📅 Add</a></div>'}).join('');
+  $('calLinks').innerHTML=(S.settings.plans[calType]||[]).map(function(b){return '<div class="hol"><div class="dt">'+SL.fmt12(b.start)+'</div><div style="flex:1">'+esc(b.label)+'</div><a class="btn xs" target="_blank" rel="noopener" href="'+esc(SL.gcalLink(b,calType,ck))+'">📅 Add</a></div>'}).join('');
   var list=S.holy.map(function(e,i){return [e,i]}).sort(function(a,b){return a[0].date<b[0].date?-1:1});
-  $('holyEdit').innerHTML=list.map(function(x){var e=x[0];return '<div class="hol"><div class="dt">'+esc(e.date)+'</div><div style="flex:1">'+esc(e.name)+'</div><button type="button" class="btn s" data-hedit="'+x[1]+'">Edit</button><button type="button" class="btn s" data-hdel="'+x[1]+'">✕</button></div>'}).join('');
+  $('holyEdit').innerHTML=list.map(function(x){var e=x[0];return '<div class="hol"><div class="dt">'+esc(e.date)+'</div><div style="flex:1">'+esc(e.name)+'</div><button type="button" class="btn xs" data-hedit="'+x[1]+'">Edit</button><button type="button" class="btn xs" data-hdel="'+x[1]+'">✕</button></div>'}).join('');
 }
 function fillHolyForm(e){$('hDate').value=e.date||'';$('hType').value=e.type||'ekadashi';$('hName').value=e.name||'';$('hBreak').value=e.breakDate||'';$('hNote').value=e.fast||e.note||'';$('hFrom').value=e.bfStart||'';$('hTo').value=e.bfEnd||''}
 
-/* ---------- Dialog ---------- */
+/* ---------- Dialogs & Editors ---------- */
 function dialog(html,onOk){
   var d=$('dlg'),f=$('dlgForm');
   f.innerHTML=html+'<div class="row" style="margin-top:14px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn p" value="ok">Save</button></div>';
   d.onclose=function(){if(d.returnValue==='ok')onOk(f)};
   d.returnValue='';d.showModal();
+  f.querySelectorAll('[data-qmin]').forEach(function(b){b.onclick=function(){var m=f.querySelector('#lMin');if(m)m.value=b.dataset.qmin}});
+  f.querySelectorAll('[data-qsrc]').forEach(function(b){b.onclick=function(){var w=f.querySelector('#lWhat');if(w)w.value=b.dataset.qsrc}});
 }
 function numField(id,label,v){return '<label class="f"><span>'+label+'</span><input type="number" min="0" id="'+id+'" value="'+v+'"></label>'}
 function intVal(f,id,fallback){var v=parseInt(f.querySelector('#'+id).value,10);return isNaN(v)||v<0?fallback:v}
 
-function renderAll(){applyTheme();renderJapa();renderPlan();renderHoly();renderHist();renderGuide();renderSet()}
+function rememberListening(what){
+  what=String(what||'').trim();if(!what||what==='Hearing')return;
+  var rec=(S.settings.recentListening||[]).filter(function(x){return x.toLowerCase()!==what.toLowerCase()});
+  rec.unshift(what);
+  S.settings.recentListening=rec.slice(0,6);
+}
+function listenEditorHtml(k,presetMin){
+  var L=SL.listenList(S,k),rec=S.settings.recentListening||[],h='<div style="margin-top:8px"><b>🎧 Listening</b>';
+  h+=L.map(function(x,i){return '<div class="lrow"><span style="flex:1">'+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span><label class="small"><input type="checkbox" data-lrm="'+i+'"> remove</label></div>'}).join('');
+  h+='<label class="f" style="margin-top:6px"><span>Add listening (optional)</span><input type="text" id="lWhat" placeholder="e.g. Bhagavatam audiobook, Canto 1"></label>';
+  if(rec.length){h+='<div class="qchips">'+rec.map(function(x){return '<button type="button" class="btn xs" data-qsrc="'+esc(x)+'">'+esc(x)+'</button>'}).join('')+'</div>'}
+  h+='<label class="f"><span>Minutes</span><input type="number" min="0" id="lMin" inputmode="numeric" placeholder="30"'+(presetMin?' value="'+presetMin+'"':'')+'></label>'+
+    '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn xs" data-qmin="15">+15m</button><button type="button" class="btn xs" data-qmin="30">+30m</button><button type="button" class="btn xs" data-qmin="45">+45m</button><button type="button" class="btn xs" data-qmin="60">+60m</button></div></div>';
+  return h;
+}
+function applyListenEditor(f,k){
+  var rm=[].slice.call(f.querySelectorAll('[data-lrm]')).filter(function(c){return c.checked}).map(function(c){return +c.dataset.lrm}).sort(function(a,b){return b-a});
+  rm.forEach(function(i){SL.removeListen(S,k,i)});
+  var w=f.querySelector('#lWhat'),m=f.querySelector('#lMin');
+  var what=w?w.value.trim():'',min=m?parseInt(m.value,10):0;if(isNaN(min)||min<0)min=0;
+  if(what||min>0){SL.addListen(S,k,what,min);if(what){rememberListening(what);persistProfile()}}
+}
+function renderHearingTimer(){
+  var btn=$('hTimerBtn'),clk=$('hTimerClock');if(!btn||!clk)return;
+  if(!hTimerStart){btn.textContent='▶ Start hearing';btn.classList.remove('htimer-on');clk.textContent='';return}
+  var sec=Math.max(0,Math.floor((Date.now()-hTimerStart)/1000));
+  btn.textContent='■ Stop & log';btn.classList.add('htimer-on');clk.textContent='⏱ '+SL.fmtClock(sec);
+}
+function renderListenToday(){
+  var k=S.today.date,L=SL.listenList(S,k),box=$('listenToday');if(!box)return;
+  box.innerHTML=L.length?L.map(function(x,i){return '<div class="lrow"><span style="flex:1">🎧 '+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span><button type="button" class="btn xs x" data-ldel="'+i+'" aria-label="Remove listening entry">✕</button></div>'}).join(''):'<div class="small">Nothing logged today yet.</div>';
+  var tot=SL.listenMinutes(L);$('listenTot').textContent=tot?'Today: '+SL.fmtMinutes(tot):'';
+  var sb=$('sickBtn');if(sb){var on=!!S.today.sick;sb.classList.toggle('on',on);sb.textContent=on?'🤒 Sick day, rest · tap to undo':'🤒 Mark today as sick day'}
+  renderHearingTimer();
+}
+function renderSickNote(){
+  var t=S.today,el=$('sickNote');if(!el)return;
+  if(t.sick){el.innerHTML='🤒 <b>Sick day, rest.</b> Missed rounds won’t carry to tomorrow, and your streak is kept.';el.classList.remove('hide')}
+  else el.classList.add('hide');
+}
+function openEditDay(k){
+  if(k===S.today.date){$('editToday').click();return}
+  if(k>S.today.date){toast('That day hasn’t come yet');return}
+  var r=S.history[k]||{rounds:0,target:S.settings.baseTarget};
+  dialog('<b>'+nice(k)+'</b>'+numField('hR','Rounds chanted',r.rounds)+numField('hT','Target',r.target)+
+    '<label class="chk"><input type="checkbox" id="hSick"'+(r.sick?' checked':'')+'> 🤒 Sick day, rest <span class="small">(no makeup carries; streak kept)</span></label>'+
+    listenEditorHtml(k)+
+    '<label class="chk"><input type="checkbox" id="hClr"> Clear this day</label>',function(f){
+    if(f.querySelector('#hClr').checked){var had=!!S.history[k];delete S.history[k];if(had)removeDayCloud(k);renderView(activeView);renderJapa();return}
+    S.history[k]=Object.assign({},r,{rounds:intVal(f,'hR',r.rounds),target:Math.max(1,intVal(f,'hT',r.target))});
+    SL.setSick(S,k,f.querySelector('#hSick').checked);
+    applyListenEditor(f,k);
+    var syncT=k===SL.addDays(S.today.date,-1)&&!S.today.override;
+    if(syncT)SL.syncTodayCarry(S);
+    persistDay(k);if(syncT)persistDay(S.today.date);
+    renderHist();renderJapa();
+  });
+}
+
+function renderView(v){
+  applyTheme();applyPhonetics();
+  if(v==='japa')renderJapa();
+  else if(v==='plan'){renderPlan();renderNotifState()}
+  else if(v==='holy')renderHoly();
+  else if(v==='hist')renderHist();
+  else if(v==='guide')renderGuide();
+  else if(v==='set')renderSet();
+}
+function renderAll(){applyTheme();applyPhonetics();renderJapa();renderPlan();renderHoly();renderHist();renderGuide();renderSet()}
 function show(v){
+  activeView=v;
+  if(v!=='japa')setZen(false);
   ['japa','plan','holy','hist','guide','set'].forEach(function(x){$('v-'+x).classList.toggle('hide',x!==v)});
   document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v)});
   if(v==='japa')requestWake();else releaseWake();
-  renderAll();window.scrollTo(0,0);
+  renderView(v);window.scrollTo(0,0);
 }
 
-  function listenEditorHtml(k){
-    var L=SL.listenList(S,k),h='<div style="margin-top:8px"><b>🎧 Listening</b>';
-    h+=L.map(function(x,i){return '<div class="lrow"><span style="flex:1">'+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span><label class="small"><input type="checkbox" data-lrm="'+i+'"> remove</label></div>'}).join('');
-    h+='<label class="f" style="margin-top:6px"><span>Add listening (optional)</span><input type="text" id="lWhat" placeholder="e.g. Bhagavatam audiobook, Canto 1"></label>'+
-      '<label class="f"><span>Minutes</span><input type="number" min="0" id="lMin" inputmode="numeric" placeholder="45"></label></div>';
-    return h}
-  function applyListenEditor(f,k){
-    var rm=[].slice.call(f.querySelectorAll('[data-lrm]')).filter(function(c){return c.checked}).map(function(c){return +c.dataset.lrm}).sort(function(a,b){return b-a});
-    rm.forEach(function(i){SL.removeListen(S,k,i)});
-    var w=f.querySelector('#lWhat'),m=f.querySelector('#lMin');
-    var what=w?w.value.trim():'',min=m?parseInt(m.value,10):0;if(isNaN(min)||min<0)min=0;
-    if(what||min>0)SL.addListen(S,k,what,min)}
-  function renderListenToday(){
-    var k=S.today.date,L=SL.listenList(S,k),box=$('listenToday');if(!box)return;
-    box.innerHTML=L.length?L.map(function(x){return '<div class="lrow"><span style="flex:1">🎧 '+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span></div>'}).join(''):'<div class="small">Nothing logged today yet.</div>';
-    var tot=SL.listenMinutes(L);$('listenTot').textContent=tot?'Today: '+SL.fmtMinutes(tot):'';
-    var sb=$('sickBtn');if(sb){var on=!!S.today.sick;sb.classList.toggle('on',on);sb.textContent=on?'🤒 Sick day, rest · tap to undo':'🤒 Mark today as sick day'}
-  }
-function renderSickNote(){
-  var t=S.today,el=$('sickNote');
-  if(!el)return;
-  if(t.sick){el.innerHTML='🤒 <b>Sick day, rest.</b> Missed rounds won’t carry to tomorrow, and your streak is kept.';el.classList.remove('hide')}
-  else el.classList.add('hide')}
 function bind(){
+  $('authBtn').onclick=function(){
+    if(Cloud&&Cloud.currentUser){show('set');return}
+    ensureAuth();
+  };
+  $('sAcctBtn').onclick=function(){ensureAuth()};
+  $('sSignOutBtn').onclick=function(){if(!Cloud)return;Cloud.signOut().then(function(){toast('Signed out')}).catch(handleCloudErr)};
+  $('authFallbackClose').onclick=hideAuthFallback;
+
   $('pad').addEventListener('pointerdown',function(e){e.preventDefault();tap(e)});
   $('pad').addEventListener('contextmenu',function(e){e.preventDefault()});
   $('pad').addEventListener('keydown',function(e){if(e.key===' '||e.key==='Enter'){e.preventDefault();tap()}});
   $('pad').tabIndex=0;
-  $('undo').onclick=function(){if(S.today.counter>0){SL.undoBead(S.today,S.paceLog);save();renderJapa()}};
-  $('mPlus').onclick=function(){S.today.morning++;save();renderJapa()};
-  $('mMinus').onclick=function(){if(S.today.morning>0){S.today.morning--;save();renderJapa()}};
-  $('gitaChk').onchange=function(){S.today.gita=this.checked;save();if(this.checked)toast('Gita study marked 🙏')};
-  function saveBm(){var v=$('bookmark').value.trim();S.bookmark=v;S.today.bm=v;save();renderJapa();if(v)toast('Last read: '+v)}
+  $('zenBtn').onclick=function(e){e.stopPropagation();setZen(true)};
+  $('zenExit').onclick=function(){setZen(false)};
+  $('zenDimBtn').onclick=function(){var on=document.body.classList.toggle('dim');this.setAttribute('aria-pressed',on?'true':'false');this.classList.toggle('p',on)};
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.body.classList.contains('zen'))setZen(false)});
+  function doUndo(){if(S.today.counter>0){SL.undoBead(S.today,S.paceLog);renderJapa();persistTodayDebounced(false)}}
+  $('undo').onclick=doUndo;
+  $('zenUndo').onclick=doUndo;
+  $('mPlus').onclick=function(){S.today.morning++;renderJapa();persistDay(S.today.date)};
+  $('mMinus').onclick=function(){if(S.today.morning>0){S.today.morning--;renderJapa();persistDay(S.today.date)}};
+  $('gitaChk').onchange=function(){S.today.gita=this.checked;persistDay(S.today.date);if(this.checked)toast('Gītā study marked 🙏')};
+  function saveBm(){var v=$('bookmark').value.trim();S.bookmark=v;S.today.bm=v;renderJapa();persistProfile();persistDay(S.today.date);if(v)toast('Last read: BG '+v)}
   $('bmSave').onclick=saveBm;
-  $('studyNote').addEventListener('change',function(){S.today.note=this.value.trim();save()});
+  $('bookmark').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBm();this.blur()}});
+  $('studyNote').addEventListener('change',function(){S.today.note=this.value.trim();persistDay(S.today.date)});
   $('studyNote').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();this.blur()}});
-  $('copyObs').onclick=function(){S.today.note=$('studyNote').value.trim();save();var t=S.today,line=SL.mdLine(t.date,{rounds:SL.totalRounds(t),target:t.target,bm:t.bm||S.bookmark,note:t.note,sankalpa:t.sankalpa});
-    function shown(){$('impText').value=line;toast('Copy failed. The line is in Settings › Backup')}
-    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(line).then(function(){toast('Copied for Obsidian')},shown);else shown()};
-  $('mdMonth').onclick=function(){var m=calMonth||S.today.date.slice(0,7);shareOrDownload('japa-'+m+'.md',SL.monthMarkdown(S.history,S.today,m),'text/markdown','Japa '+m,function(){toast('Markdown ready')})};$('bookmark').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBm();this.blur()}});
+  $('copySum').onclick=function(){copyText(SL.dailySummary(S.today,S.today.bm||S.bookmark),'Copied for Sadhana')};
+  $('copyObs').onclick=function(){
+    S.today.note=$('studyNote').value.trim();persistDay(S.today.date);
+    var t=S.today,line=SL.mdLine(t.date,{rounds:SL.totalRounds(t),target:t.target,bm:t.bm||S.bookmark,note:t.note,sankalpa:t.sankalpa,sick:!!t.sick,meals:t.meals,listen:t.listen});
+    copyText(line,'Copied for Obsidian');
+  };
+  $('waToday').onclick=function(){
+    S.today.note=$('studyNote').value.trim();
+    openWhatsAppDialog('Today’s Sadhana',SL.waDailyMessage(S.today,S.today.bm||S.bookmark));
+  };
+  $('copyWeek').onclick=function(){copyText(SL.waWeeklyMessage(S.history,S.today,S.anjana),'7-day summary copied')};
+  $('waWeek').onclick=function(){openWhatsAppDialog('Weekly Check-In',SL.waWeeklyMessage(S.history,S.today,S.anjana))};
+  $('mdMonth').onclick=function(){var m=calMonth||S.today.date.slice(0,7);shareOrDownload('japa-'+m+'.md',SL.monthMarkdown(S.history,S.today,m),'text/markdown','Japa '+m,function(){toast('Markdown ready')})};
+
+  // Listening log & hearing stopwatch
   $('listenAdd').onclick=function(){var k=S.today.date;
-    dialog('<b>🎧 Listening · '+nice(k)+'</b>'+listenEditorHtml(k),function(f){applyListenEditor(f,k);save();renderAll();toast('Listening log saved')})};
-  $('sickBtn').onclick=function(){var on=!S.today.sick;SL.setSick(S,S.today.date,on);save();renderAll();
+    dialog('<b>🎧 Listening · '+nice(k)+'</b>'+listenEditorHtml(k),function(f){applyListenEditor(f,k);renderListenToday();persistDay(k);toast('Listening log saved')})};
+  $('hTimerBtn').onclick=function(){
+    if(!hTimerStart){
+      hTimerStart=Date.now();
+      clearInterval(hTimerInt);hTimerInt=setInterval(renderHearingTimer,1000);
+      renderHearingTimer();toast('Hearing timer started 🎧');return;
+    }
+    var mins=Math.max(1,Math.round((Date.now()-hTimerStart)/60000));
+    hTimerStart=null;clearInterval(hTimerInt);hTimerInt=null;renderHearingTimer();
+    var k=S.today.date;
+    dialog('<b>🎧 Log hearing · '+mins+' min</b>'+listenEditorHtml(k,mins),function(f){applyListenEditor(f,k);renderListenToday();persistDay(k);toast('Listening saved 🙏')});
+  };
+  $('listenToday').onclick=function(e){
+    var b=e.target.closest('[data-ldel]');if(!b)return;
+    SL.removeListen(S,S.today.date,+b.dataset.ldel);renderListenToday();persistDay(S.today.date);toast('Entry removed');
+  };
+
+  $('sickBtn').onclick=function(){var on=!S.today.sick;SL.setSick(S,S.today.date,on);renderJapa();persistDay(S.today.date);
     toast(on?'Sick day marked. Rest well 🙏 No makeup carries to tomorrow.':'Sick day unmarked')};
-  $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc;t.curStart=null}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;save();renderAll();toast('Today updated')})};
+  $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc;t.curStart=null}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;renderJapa();if(activeView==='hist')renderHist();persistDay(t.date);toast('Today updated')})};
   document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});
-  $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;var t=b.dataset.t;if(t==='auto')delete S.settings.dayTypes[S.today.date];else S.settings.dayTypes[S.today.date]=t;save();renderAll();scheduleNotifs()};
+  $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;var t=b.dataset.t;if(t==='auto')delete S.settings.dayTypes[S.today.date];else S.settings.dayTypes[S.today.date]=t;renderPlan();renderNext();scheduleNotifs();persistProfile()};
   $('calPrev').onclick=function(){var y=+calMonth.slice(0,4),m=+calMonth.slice(5)-1;if(m<1){m=12;y--}calMonth=y+'-'+(m<10?'0':'')+m;renderHist()};
   $('calNext').onclick=function(){var y=+calMonth.slice(0,4),m=+calMonth.slice(5)+1;if(m>12){m=1;y++}calMonth=y+'-'+(m<10?'0':'')+m;renderHist()};
-  $('cal').onclick=function(e){var b=e.target.closest('button[data-k]');if(!b)return;var k=b.dataset.k;
-    if(k===S.today.date){$('editToday').click();return}
-    if(k>S.today.date){toast('That day hasn’t come yet');return}
-    var r=S.history[k]||{rounds:0,target:S.settings.baseTarget};
-    dialog('<b>'+nice(k)+'</b>'+numField('hR','Rounds chanted',r.rounds)+numField('hT','Target',r.target)+
-      '<label class="chk"><input type="checkbox" id="hSick"'+(r.sick?' checked':'')+'> 🤒 Sick day, rest <span class="small">(no makeup carries to the next day; streak kept)</span></label>'+
-      listenEditorHtml(k)+
-      '<label class="chk"><input type="checkbox" id="hClr"> Clear this day</label>',function(f){
-      if(f.querySelector('#hClr').checked){delete S.history[k];save();renderAll();return}
-      S.history[k]=Object.assign({},r,{rounds:intVal(f,'hR',r.rounds),target:Math.max(1,intVal(f,'hT',r.target))});
-      SL.setSick(S,k,f.querySelector('#hSick').checked);
-      applyListenEditor(f,k);
-      if(k===SL.addDays(S.today.date,-1)&&!S.today.override)SL.syncTodayCarry(S);save();renderAll()})};
-  $('sBase').onchange=function(){var v=parseInt(this.value,10);if(v>0){var d=v-S.settings.baseTarget;S.settings.baseTarget=v;S.today.target=Math.max(1,S.today.target+d);save();renderAll()}};
-  $('sVibBead').onchange=function(){S.settings.vibBead=this.checked;save();if(this.checked)vib(12)};
-  $('sVibRound').onchange=function(){S.settings.vibRound=this.checked;save();if(this.checked)vib([180,90,180])};
-  $('sWake').onchange=function(){S.settings.wakeLock=this.checked;save()};
-  $('sTheme').onchange=function(){S.settings.theme=this.value;save();applyTheme()};
-  $('themeBtn').onclick=function(){var order=['auto','day','dusk','oled'];S.settings.theme=order[(order.indexOf(S.settings.theme)+1)%4];save();applyTheme();renderSet();toast('Theme: '+(S.settings.theme==='auto'?'Auto':$('themeBtn').textContent))};
-  $('sGita').onchange=function(){S.settings.gitaTarget=this.value;save();renderSet();renderJapa()};
-  $('sGitaUrl').onchange=function(){S.settings.gitaCustomUrl=this.value.trim();save();renderJapa()};
+  $('cal').onclick=function(e){var b=e.target.closest('button[data-k]');if(!b)return;openEditDay(b.dataset.k)};
+  function onSelectHist(e){
+    var b=e.target.closest('[data-hk]');if(!b)return;
+    var k=b.dataset.hk;
+    selectedHistDate=(selectedHistDate===k)?null:k;
+    renderHist();
+  }
+  $('heat').onclick=onSelectHist;
+  $('trendBars').onclick=onSelectHist;
+  $('heatDetail').onclick=function(e){var b=e.target.closest('[data-heditday]');if(!b)return;openEditDay(b.dataset.heditday)};
+  $('journalSearch').addEventListener('input',function(){journalQuery=this.value;renderJournal()});
+  $('journalList').onclick=function(e){var j=e.target.closest('[data-jday]');if(!j)return;openEditDay(j.dataset.jday)};
+
+  // Guide controls, Mentor Questions & mini-player
+  $('guideFilter').onclick=function(e){var b=e.target.closest('[data-gf]');if(!b)return;guideFilterMode=b.dataset.gf;applyGuideFilter()};
+  $('qFilter').onclick=function(e){var b=e.target.closest('[data-qf]');if(!b)return;qFilterMode=b.dataset.qf;renderGuide()};
+  $('waQs').onclick=function(){
+    var msg=SL.waQuestionsMessage(S.anjana,qFilterMode);
+    openWhatsAppDialog('Mentor Questions',msg,qFilterMode==='anjana'||qFilterMode==='raj'?qFilterMode:'both');
+  };
+  $('phonToggle').onclick=function(){S.settings.showPhonetics=!(S.settings.showPhonetics!==false);applyPhonetics();persistProfile()};
+  $('expandToggle').onclick=function(){
+    var cards=[].slice.call(document.querySelectorAll('#v-guide details[data-prayer]:not(.hide)'));
+    var openAll=!cards.every(function(c){return c.open});
+    cards.forEach(function(c){c.open=openAll});
+    syncExpandToggle();
+  };
+  document.querySelectorAll('#v-guide details[data-prayer]').forEach(function(c){c.addEventListener('toggle',syncExpandToggle)});
+  $('mpPlay').onclick=function(){if(!activeAudio)return;var a=activeAudio.audio;if(a.paused)a.play().catch(function(){toast('Could not play this file')});else a.pause()};
+  $('mpBack').onclick=function(){if(!activeAudio)return;seekBy(activeAudio.audio,-10);syncMiniPlayer()};
+  $('mpFwd').onclick=function(){if(!activeAudio)return;seekBy(activeAudio.audio,10);syncMiniPlayer()};
+  $('mpJump').onclick=function(){
+    if(!activeAudio)return;
+    var id=activeAudio.id;show('guide');
+    var card=auCard(id);if(card){card.classList.remove('hide');card.open=true;setTimeout(function(){card.scrollIntoView({behavior:'smooth',block:'center'})},60)}
+  };
+  $('mpClose').onclick=function(){if(activeAudio){activeAudio.audio.pause();activeAudio=null}syncMiniPlayer()};
+
+  // Settings & shared inputs
+  $('sBase').onchange=function(){var v=parseInt(this.value,10);if(v>0){var d=v-S.settings.baseTarget;S.settings.baseTarget=v;S.today.target=Math.max(1,S.today.target+d);renderJapa();renderSet();persistProfile();persistDay(S.today.date)}};
+  $('sTapGuard').onchange=function(){S.settings.tapGuard=this.checked;persistProfile()};
+  $('sVibBead').onchange=function(){S.settings.vibBead=this.checked;if(this.checked)vib(12);persistProfile()};
+  $('sVibRound').onchange=function(){S.settings.vibRound=this.checked;if(this.checked)vib([180,90,180]);persistProfile()};
+  $('sWake').onchange=function(){S.settings.wakeLock=this.checked;persistProfile()};
+  $('sTheme').onchange=function(){S.settings.theme=this.value;applyTheme();persistProfile()};
+  $('sPhonetics').onchange=function(){S.settings.showPhonetics=this.checked;applyPhonetics();persistProfile()};
+  $('sAnjanaPhone').onchange=function(){S.settings.mentors=S.settings.mentors||{};S.settings.mentors.anjanaPhone=this.value.trim();persistProfile();toast('Saved Anjana’s WhatsApp')};
+  $('sRajPhone').onchange=function(){S.settings.mentors=S.settings.mentors||{};S.settings.mentors.rajPhone=this.value.trim();persistProfile();toast('Saved Raj’s WhatsApp')};
+  $('themeBtn').onclick=function(){var order=['auto','day','dusk','oled'];S.settings.theme=order[(order.indexOf(S.settings.theme)+1)%4];applyTheme();if(activeView==='set')renderSet();if(Cloud&&Cloud.currentUser)persistProfile();toast('Theme: '+(S.settings.theme==='auto'?'Auto':$('themeBtn').textContent))};
+  $('sGita').onchange=function(){S.settings.gitaTarget=this.value;renderSet();renderJapa();persistProfile()};
+  $('sGitaUrl').onchange=function(){S.settings.gitaCustomUrl=this.value.trim();renderJapa();persistProfile()};
   $('calSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;calType=b.dataset.t;renderSet()};
-  $('sankalpa').addEventListener('change',function(){S.today.sankalpa=this.value.trim();save()});
+  $('sankalpa').addEventListener('change',function(){S.today.sankalpa=this.value.trim();persistDay(S.today.date)});
   $('sankalpa').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();this.blur()}});
-  $('meals').onclick=function(e){var b=e.target.closest('button[data-meal]');if(!b)return;var k=b.dataset.meal;S.today.meals=S.today.meals||{};S.today.meals[k]=!S.today.meals[k];save();renderToday4();if(S.today.meals[k])toast('Oṁ tat sat 🙏')};
-  $('copySum').onclick=function(){copyText(SL.dailySummary(S.today,S.today.bm||S.bookmark),'Copied for Sadhana')};
+  $('meals').onclick=function(e){var b=e.target.closest('button[data-meal]');if(!b)return;var k=b.dataset.meal;S.today.meals=S.today.meals||{};S.today.meals[k]=!S.today.meals[k];renderToday4();persistDay(S.today.date);if(S.today.meals[k])toast('Oṁ tat sat 🙏')};
   $('adjTarget').onclick=function(){var t=S.today,base=S.settings.baseTarget;
     dialog('<b>Today’s target ('+nice(t.date)+')</b><p class="small">Just for today. Your usual '+base+' stays the same, and a changed target never creates makeup rounds for tomorrow.</p>'+numField('aT','Rounds today',t.target)+
       '<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button type="button" class="btn s" data-set="'+(base+4)+'">Ekadashi +4 ('+(base+4)+')</button><button type="button" class="btn s" data-set="8">Sick / travel (8)</button><button type="button" class="btn s" data-set="reset">Back to usual</button></div>',
-      function(f){var v=f.dataset.reset?null:intVal(f,'aT',t.target);if(v==null){t.target=base+(t.carry||0);t.override=false;toast('Back to usual target')}else if(v!==t.target){t.target=Math.max(1,v);t.override=true;toast('Today’s target: '+t.target)}save();renderAll()});
+      function(f){var v=f.dataset.reset?null:intVal(f,'aT',t.target);if(v==null){t.target=base+(t.carry||0);t.override=false;toast('Back to usual target')}else if(v!==t.target){t.target=Math.max(1,v);t.override=true;toast('Today’s target: '+t.target)}renderJapa();persistDay(t.date)});
     var f=$('dlgForm');delete f.dataset.reset;f.querySelectorAll('[data-set]').forEach(function(b){b.onclick=function(){if(b.dataset.set==='reset'){f.dataset.reset='1';f.querySelector('#aT').value=base+(t.carry||0)}else{delete f.dataset.reset;f.querySelector('#aT').value=b.dataset.set}}})};
   function auFileChange(){var el=$('auFile'),f=el.files&&el.files[0],id=auPending;el.value='';auPending=null;if(f&&id)auSave(id,f)}$('auFile').addEventListener('change',auFileChange);
-  $('qAdd').onclick=function(){var v=$('qNew').value.trim();if(!v)return;S.anjana.push({text:v,done:false,added:S.today.date});$('qNew').value='';save();renderGuide()};
+  $('qAdd').onclick=function(){
+    var v=$('qNew').value.trim();if(!v)return;
+    var mentor=$('qMentor')?$('qMentor').value:'both';
+    var item={text:v,mentor:mentor,done:false,added:S.today.date};
+    $('qNew').value='';
+    persistQuestion(item).then(function(saved){
+      if(saved){
+        if(!S.anjana.some(function(x){return x.id===saved.id}))S.anjana.push(saved);
+        renderGuide();toast('Question saved 🙏');
+      }
+    });
+  };
   $('qNew').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();$('qAdd').click()}});
-  $('qList').onclick=function(e){var d=e.target.dataset.qdel;if(d!=null){S.anjana.splice(+d,1);save();renderGuide();return}var q=e.target.dataset.q;if(q!=null){S.anjana[+q].done=e.target.checked;save();renderGuide()}};
-  $('sChimeRound').onchange=function(){S.settings.chimeRound=this.checked;save();if(this.checked)chime()};
-  $('sChimeBlocks').onchange=function(){S.settings.chimeBlocks=this.checked;save();if(this.checked)chime()};
-  $('altarAdd').onclick=function(){var v=$('altarNew').value.trim();if(!v)return;S.settings.altarItems.push(v);$('altarNew').value='';save();renderAll()};
-  $('altarEdit').onclick=function(e){var d=e.target.dataset.adel;if(d==null)return;S.settings.altarItems.splice(+d,1);save();renderAll()};
-  $('altarList').onchange=function(e){var i=e.target.dataset.ai;if(i==null)return;var it=S.settings.altarItems[+i];if(e.target.checked)S.today.altar[it]=true;else delete S.today.altar[it];save()};
+  $('qList').onclick=function(e){
+    var d=e.target.dataset.qdel;
+    if(d!=null){var item=S.anjana[+d];if(!item)return;S.anjana.splice(+d,1);renderGuide();if(item.id)removeQuestionCloud(item.id);return}
+    var q=e.target.dataset.q;
+    if(q!=null){var it=S.anjana[+q];if(!it)return;it.done=e.target.checked;renderGuide();persistQuestion(it)}
+  };
+  $('sChimeRound').onchange=function(){S.settings.chimeRound=this.checked;if(this.checked)chime();persistProfile()};
+  $('sChimeBlocks').onchange=function(){S.settings.chimeBlocks=this.checked;if(this.checked)chime();persistProfile()};
+  $('altarAdd').onclick=function(){var v=$('altarNew').value.trim();if(!v)return;S.settings.altarItems.push(v);$('altarNew').value='';renderSet();renderAltar();persistProfile()};
+  $('altarEdit').onclick=function(e){var d=e.target.dataset.adel;if(d==null)return;S.settings.altarItems.splice(+d,1);renderSet();renderAltar();persistProfile()};
+  $('altarList').onchange=function(e){var i=e.target.dataset.ai;if(i==null)return;var it=S.settings.altarItems[+i];if(e.target.checked)S.today.altar[it]=true;else delete S.today.altar[it];renderAltar();persistDay(S.today.date)};
   $('icsBtn').onclick=function(){shareOrDownload('sadhana-plan.ics',SL.buildICS(S.settings.plans,S.today.date,S.settings.dayTypes,icsStamp()),'text/calendar','Sadhana plan',function(){toast('Calendar file ready. Open it to import')})};
   $('notifBtn').onclick=function(){
     if(!('Notification' in window))return;
-    if(S.settings.notify&&Notification.permission==='granted'){S.settings.notify=false;save();clearNotifs();renderNotifState();return}
-    Notification.requestPermission().then(function(p){S.settings.notify=p==='granted';save();scheduleNotifs();if(p==='granted')toast('Block reminders on')})};
+    if(S.settings.notify&&Notification.permission==='granted'){S.settings.notify=false;clearNotifs();renderNotifState();persistProfile();return}
+    Notification.requestPermission().then(function(p){S.settings.notify=p==='granted';scheduleNotifs();persistProfile();if(p==='granted')toast('Block reminders on')})};
   $('planEditSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;planEditType=b.dataset.t;renderSet()};
-  $('planEdit').addEventListener('change',function(e){var row=e.target.closest('.blkedit');if(!row||!e.target.dataset.f)return;S.settings.plans[planEditType][+row.dataset.i][e.target.dataset.f]=e.target.value;save();renderJapa();renderPlan();scheduleNotifs()});
-  $('planEdit').addEventListener('click',function(e){var d=e.target.dataset.del;if(d==null)return;S.settings.plans[planEditType].splice(+d,1);save();renderAll()});
-  $('addBlock').onclick=function(){S.settings.plans[planEditType].push({label:'New block',start:'12:00',end:'',kind:'other'});save();renderSet()};
-  $('resetPlans').onclick=function(){if(confirm('Restore the default times for all three plans?')){S.settings.plans=SL.defaultPlans();save();renderAll();toast('Default times restored')}};
+  $('planEdit').addEventListener('change',function(e){var row=e.target.closest('.blkedit');if(!row||!e.target.dataset.f)return;S.settings.plans[planEditType][+row.dataset.i][e.target.dataset.f]=e.target.value;renderNext();scheduleNotifs();persistProfile()});
+  $('planEdit').addEventListener('click',function(e){var d=e.target.dataset.del;if(d==null)return;S.settings.plans[planEditType].splice(+d,1);renderSet();renderNext();persistProfile()});
+  $('addBlock').onclick=function(){S.settings.plans[planEditType].push({label:'New block',start:'12:00',end:'',kind:'other'});renderSet();persistProfile()};
+  $('resetPlans').onclick=function(){if(confirm('Restore the default times for all three plans?')){S.settings.plans=SL.defaultPlans();renderSet();renderNext();persistProfile();toast('Default times restored')}};
   $('hSave').onclick=function(){var e={type:$('hType').value,name:$('hName').value.trim(),date:$('hDate').value};
     if(!e.date||!e.name){toast('Please add a date and a name');return}
     if($('hBreak').value)e.breakDate=$('hBreak').value;if($('hFrom').value)e.bfStart=$('hFrom').value;if($('hTo').value)e.bfEnd=$('hTo').value;if($('hNote').value.trim())e.fast=$('hNote').value.trim();
     if(editingHoly>=0){var old=S.holy[editingHoly];if(old&&old.desc)e.desc=old.desc;S.holy[editingHoly]=e}else S.holy.push(e);
-    editingHoly=-1;fillHolyForm({});save();renderAll();toast('Saved')};
+    editingHoly=-1;fillHolyForm({});renderSet();renderBanner();renderDayCards();persistProfile();toast('Saved')};
   $('hClear').onclick=function(){editingHoly=-1;fillHolyForm({})};
   $('holyEdit').onclick=function(e){var b=e.target.closest('button');if(!b)return;
     if(b.dataset.hedit!=null){editingHoly=+b.dataset.hedit;fillHolyForm(S.holy[editingHoly]);$('hDate').scrollIntoView({behavior:'smooth',block:'center'})}
-    if(b.dataset.hdel!=null&&confirm('Remove '+S.holy[+b.dataset.hdel].name+'?')){S.holy.splice(+b.dataset.hdel,1);editingHoly=-1;save();renderAll()}};
-  $('hRestore').onclick=function(){if(confirm('Replace the holy-day list with the bundled ISKCON dates? Your own additions will be removed.')){S.holy=BUNDLED_HOLY.slice();save();renderAll();toast('Bundled dates restored')}};
+    if(b.dataset.hdel!=null&&confirm('Remove '+S.holy[+b.dataset.hdel].name+'?')){S.holy.splice(+b.dataset.hdel,1);editingHoly=-1;renderSet();renderBanner();persistProfile()}};
+  $('hRestore').onclick=function(){if(confirm('Replace the holy-day list with the bundled ISKCON dates? Your own additions will be removed.')){S.holy=BUNDLED_HOLY.slice();renderSet();renderBanner();persistProfile();toast('Bundled dates restored')}};
   $('expBtn').onclick=exportData;
-  $('expCopy').onclick=function(){var j=JSON.stringify(S);$('impText').value=j;if(navigator.clipboard)navigator.clipboard.writeText(j).then(function(){toast('Copied to clipboard')},function(){toast('Shown below. Select and copy it')});else toast('Shown below. Select and copy it')};
+  $('expCopy').onclick=function(){
+    var j=JSON.stringify(S);$('impText').value=j;
+    if(navigator.clipboard)navigator.clipboard.writeText(j).then(function(){markExported();toast('JSON copied & backup marked 🙏')},function(){toast('Shown below. Select and copy it')});
+    else toast('Shown below. Select and copy it');
+  };
   $('impFile').onchange=function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){$('impText').value=r.result};r.readAsText(f)};
   $('impBtn').onclick=function(){var o;try{o=JSON.parse($('impText').value)}catch(e){toast('That doesn’t look like a backup');return}
     if(!SL.validImport(o)){toast('That doesn’t look like a backup');return}
-    if(!confirm('Replace all data on this phone with this backup?'))return;
-    S=SL.migrate(o);if(!S.holy)S.holy=BUNDLED_HOLY.slice();if(!S.settings.plans)S.settings.plans=SL.defaultPlans();if(!S.settings.dayTypes)S.settings.dayTypes={};
-    SL.rollover(S,todayKey());SL.syncTodayCarry(S);save();renderAll();$('impText').value='';toast('Backup restored 🙏')};
-  $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;save();renderAll();toast('Counter reset')};
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){checkDay();renderJapa();requestWake()}});
+    if(!confirm('Import this backup into your synced account?'))return;
+    ensureAuth().then(function(u){
+      if(!u)return;
+      S=SL.migrate(o);if(!S.holy)S.holy=BUNDLED_HOLY.slice();if(!S.settings.plans)S.settings.plans=SL.defaultPlans();if(!S.settings.dayTypes)S.settings.dayTypes={};
+      SL.rollover(S,todayKey());SL.syncTodayCarry(S);
+      var tasks=[Cloud.saveProfile(profilePayload()),Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date))];
+      Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k)))});
+      (S.anjana||[]).forEach(function(q){tasks.push(Cloud.saveQuestion(q))});
+      setSyncUi('busy','Importing…');
+      Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();$('impText').value='';toast('Backup imported & synced 🙏')}).catch(handleCloudErr);
+    });
+  };
+  $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;S.today.curStart=null;S.today.rounds=[];renderJapa();persistDay(S.today.date);toast('Counter reset')};
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='hidden'&&beadFlushTimer&&Cloud&&Cloud.currentUser){clearTimeout(beadFlushTimer);beadFlushTimer=null;persistDay(S.today.date)}
+    if(document.visibilityState==='visible'){checkDay();renderView(activeView);requestWake()}
+  });
   setInterval(applyTheme,60000);
   setInterval(blockChimeCheck,15000);
-  setInterval(function(){checkDay();if(!$('v-japa').classList.contains('hide'))renderNext();if(!$('v-plan').classList.contains('hide'))renderPlan()},20000);
+  setInterval(function(){checkDay();if(activeView==='japa')renderNext();if(activeView==='plan')renderPlan()},20000);
 }
-load();SL.rollover(S,todayKey());SL.syncTodayCarry(S);save();bind();renderAll();scheduleNotifs();auPersist();auEnsureDocks();auRefresh();
+initState();SL.rollover(S,todayKey());SL.syncTodayCarry(S);bind();renderAll();attachCloud();scheduleNotifs();auPersist();auEnsureDocks();auRefresh();
 $('pad').addEventListener('pointerdown',function(){if(S.settings.chimeRound||S.settings.chimeBlocks)audio()},{once:true});
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   var bar=document.getElementById('updBar'),reloading=false,asked=false;

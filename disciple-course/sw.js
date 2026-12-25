@@ -1,6 +1,6 @@
 /* Disciple Course study companion: cache-first, fully offline. */
-var CACHE = 'disciple-course-v1';
-var FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './logic.js', './data.js'];
+var CACHE = 'disciple-course-v2';
+var FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './logic.js', './data.js', '../shared/cloud-sync.js'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }));
 });

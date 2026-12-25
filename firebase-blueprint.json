@@ -1,0 +1,256 @@
+{
+  "entities": {
+    "SadhanaProfile": {
+      "title": "Sadhana Profile & Settings",
+      "description": "Per-user Sadhana Japa preferences, schedule plans, altar checklist, holy days, mentor WhatsApp contacts, and listening presets.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "baseTarget": {
+          "type": "integer",
+          "description": "Base daily round target (1 to 64)"
+        },
+        "theme": {
+          "type": "string",
+          "description": "UI theme preference",
+          "enum": ["auto", "day", "dusk", "oled"]
+        },
+        "showPhonetics": {
+          "type": "boolean",
+          "description": "Whether phonetic guides are displayed on prayer cards"
+        },
+        "tapGuard": {
+          "type": "boolean",
+          "description": "Prevent accidental rapid double-taps on the chanting pad"
+        },
+        "vibBead": {
+          "type": "boolean"
+        },
+        "vibRound": {
+          "type": "boolean"
+        },
+        "wakeLock": {
+          "type": "boolean"
+        },
+        "chimeRound": {
+          "type": "boolean"
+        },
+        "chimeBlocks": {
+          "type": "boolean"
+        },
+        "notify": {
+          "type": "boolean"
+        },
+        "gitaTarget": {
+          "type": "string",
+          "enum": ["vedabase", "readera", "custom"]
+        },
+        "gitaCustomUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bookmark": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "altarItems": {
+          "type": "array",
+          "description": "Custom daily altar checklist items"
+        },
+        "plansJson": {
+          "type": "string",
+          "description": "Serialized daily schedule plans (weekday, late, weekend)",
+          "maxLength": 20000
+        },
+        "dayTypesJson": {
+          "type": "string",
+          "description": "Serialized date-to-plan overrides",
+          "maxLength": 10000
+        },
+        "holyJson": {
+          "type": "string",
+          "description": "Serialized Vaisnava calendar dates and break-fast windows",
+          "maxLength": 30000
+        },
+        "audioSpeedsJson": {
+          "type": "string",
+          "description": "Serialized per-prayer playback speed map",
+          "maxLength": 2000
+        },
+        "mentors": {
+          "type": "object",
+          "description": "Private mentor WhatsApp numbers (optional)"
+        },
+        "recentListening": {
+          "type": "array",
+          "description": "Recent listening titles for quick entry"
+        },
+        "lastExport": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "backupSnooze": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Unix timestamp in milliseconds"
+        }
+      },
+      "required": ["ownerId", "baseTarget", "theme", "updatedAt"]
+    },
+    "DailyLog": {
+      "title": "Daily Sadhana Log",
+      "description": "Single calendar day record of japa rounds, beads, Gita study, Om Tat Sat meals, altar items, listening log, sankalpa, and sick/fast status.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "description": "Calendar date key YYYY-MM-DD",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "morning": {
+          "type": "integer",
+          "description": "Rounds chanted on morning beads"
+        },
+        "counter": {
+          "type": "integer",
+          "description": "Beads tapped on the counter"
+        },
+        "rounds": {
+          "type": "integer",
+          "description": "Total rounds completed for the day"
+        },
+        "carry": {
+          "type": "integer",
+          "description": "Makeup rounds carried from the immediately preceding day"
+        },
+        "target": {
+          "type": "integer",
+          "description": "Daily target rounds"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "sick": {
+          "type": "boolean"
+        },
+        "fastBroken": {
+          "type": "boolean"
+        },
+        "gita": {
+          "type": "boolean"
+        },
+        "bm": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "sankalpa": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "meals": {
+          "type": "object"
+        },
+        "altar": {
+          "type": "array"
+        },
+        "listen": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["ownerId", "date", "rounds", "target", "updatedAt"]
+    },
+    "MentorQuestion": {
+      "title": "Mentor Question",
+      "description": "A question saved for mentors Anjana and/or Raj.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mentor": {
+          "type": "string",
+          "enum": ["anjana", "raj", "both"]
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "added": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["ownerId", "text", "mentor", "done", "added", "updatedAt"]
+    },
+    "DiscipleProgress": {
+      "title": "Disciple Course Study Progress",
+      "description": "Per-user synced state for the ISKCON Disciple Course Study Companion.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["auto", "day", "dusk", "oled"]
+        },
+        "stateJson": {
+          "type": "string",
+          "description": "Serialized Disciple Course study progress, ratings, quiz history, flashcards, and notes",
+          "maxLength": 100000
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["ownerId", "theme", "stateJson", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/sadhanaProfiles/{userId}": {
+      "schema": "SadhanaProfile",
+      "description": "Owner-only user settings, plans, holy days, and private mentor contacts."
+    },
+    "/dailyLogs/{docId}": {
+      "schema": "DailyLog",
+      "description": "Owner-only per-day japa, Gita, meals, altar, and listening logs."
+    },
+    "/mentorQuestions/{docId}": {
+      "schema": "MentorQuestion",
+      "description": "Owner-only mentor questions for Anjana and Raj."
+    },
+    "/discipleProgress/{userId}": {
+      "schema": "DiscipleProgress",
+      "description": "Owner-only Disciple Course Study Companion state."
+    }
+  }
+}

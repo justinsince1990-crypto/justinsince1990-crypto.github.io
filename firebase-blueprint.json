@@ -81,6 +81,11 @@
           "description": "Serialized per-prayer playback speed map",
           "maxLength": 2000
         },
+        "prefsJson": {
+          "type": "string",
+          "description": "Serialized adaptive planning, recovery, timezone, calendar metadata, handedness, and streaming audio preferences",
+          "maxLength": 20000
+        },
         "mentors": {
           "type": "object",
           "description": "Private mentor WhatsApp numbers (optional)"
@@ -172,6 +177,11 @@
         },
         "listen": {
           "type": "array"
+        },
+        "metaJson": {
+          "type": "string",
+          "description": "Serialized dayType, stable roundIds, holyExtra, recoveryRounds, first-activity recognition, 4-state activity statuses, and temporary plan locks",
+          "maxLength": 20000
         },
         "updatedAt": {
           "type": "integer"

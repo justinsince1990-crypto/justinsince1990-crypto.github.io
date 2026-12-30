@@ -217,8 +217,8 @@ function subscribeSadhana(user, handlers) {
   };
 }
 
-async function saveProfile(profile) {
-  const user = await ensureSignedIn();
+async function saveProfile(profile, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
   if (!user) return null;
   const path = `sadhanaProfiles/${user.uid}`;
   const payload = {
@@ -241,6 +241,7 @@ async function saveProfile(profile) {
     dayTypesJson: String(profile.dayTypesJson || '{}').slice(0, 10000),
     holyJson: String(profile.holyJson || '[]').slice(0, 30000),
     audioSpeedsJson: String(profile.audioSpeedsJson || '{}').slice(0, 2000),
+    prefsJson: String(profile.prefsJson || '{}').slice(0, 20000),
     mentors: {
       anjanaPhone: String((profile.mentors && profile.mentors.anjanaPhone) || '').slice(0, 30),
       rajPhone: String((profile.mentors && profile.mentors.rajPhone) || '').slice(0, 30),
@@ -258,8 +259,8 @@ async function saveProfile(profile) {
   }
 }
 
-async function saveDailyLog(dateKey, dayData) {
-  const user = await ensureSignedIn();
+async function saveDailyLog(dateKey, dayData, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
   if (!user) return null;
   const docId = `${user.uid}_${dateKey}`;
   const path = `dailyLogs/${docId}`;
@@ -294,6 +295,7 @@ async function saveDailyLog(dateKey, dayData) {
     },
     altar: altarArr,
     listen: listenArr,
+    metaJson: String(dayData.metaJson || '{}').slice(0, 20000),
     updatedAt: Date.now(),
   };
   try {

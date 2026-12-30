@@ -278,8 +278,30 @@ details.card[open] summary::after{transform:rotate(180deg)}
 .auseek{flex:1;accent-color:var(--saf);min-width:0;height:32px}
 .auspeeds{display:flex;gap:4px;flex-wrap:wrap}
 .audock .on{background:var(--saf);color:var(--onSaf);border-color:var(--saf);font-weight:600}
-.blkedit{display:grid;grid-template-columns:1.6fr 1fr 1fr auto;gap:6px;margin:6px 0;align-items:center}
-.blkedit input{min-height:38px;padding:6px}
+.blkedit{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:8px;background:var(--bg2);border:1px solid var(--line-soft);border-radius:12px}
+.blkedit-top{display:flex;gap:6px;align-items:center}
+.blkedit-top input{flex:1;min-width:0;min-height:38px;padding:6px 8px}
+.blkedit-bot{display:grid;grid-template-columns:1fr 1fr 64px auto;gap:6px;align-items:center}
+.blkedit-bot input{min-width:0;width:100%;min-height:36px;padding:5px 6px;font-size:13px}
+.blkedit .fxchk{display:flex;align-items:center;gap:4px;font-size:12.5px;color:var(--mute);white-space:nowrap;padding:0 2px}
+.blkedit .fxchk input{width:18px;height:18px;min-height:18px;accent-color:var(--saf)}
+#typeSeg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px}
+#typeSeg button{flex:none;white-space:nowrap;padding:6px 4px;font-size:12px}
+.ctrl-row.left-hand{flex-direction:row-reverse}
+.ctx-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:2px 0 8px}
+.ctx-pills{display:inline-flex;background:var(--card);border:1px solid var(--line-soft);border-radius:999px;padding:2px;gap:2px}
+.ctx-pills button{background:none;border:0;color:var(--mute);font-size:11.5px;padding:4px 8px;border-radius:999px;min-height:28px}
+.ctx-pills button.on{background:var(--saf);color:var(--onSaf);font-weight:600}
+.dtype-btn{display:inline-flex;align-items:center;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--text);min-height:30px}
+.soft-card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:11px 13px;margin:8px 0;font-size:13.5px;line-height:1.45}
+.soft-card h4{margin:0 0 4px;font-size:14px;color:var(--saf2)}
+.recog-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 2px;font-size:12.5px;color:var(--mute)}
+.state-tag{font-size:11.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mute);background:var(--bg2)}
+.state-tag.completed{border-color:var(--ok);color:var(--ok)}
+.state-tag.not_applicable{opacity:.75;font-style:italic}
+.blk.fixed-blk{border-left:3px solid var(--line)}
+.blk.adj-blk{border-color:var(--saf)}
+body.zen .ctx-row,body.zen #recoveryCard,body.zen #adaptiveCard,body.zen #morningRecog,body.zen #tomorrowCard{display:none!important}
 
 /* Persistent Mini Audio Player */
 .mini-player{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(68px + env(safe-area-inset-bottom));width:min(calc(100vw - 20px),540px);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 10px;box-shadow:var(--shadow);z-index:8;display:flex;align-items:center;gap:8px}
@@ -334,9 +356,21 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
         <button class="btn xs p" id="zenExit" type="button">Done</button>
       </div>
     </div>
+    <div class="ctx-row" id="ctxRow">
+      <div class="ctx-pills" id="ctxPills" role="group" aria-label="Time of day focus">
+        <button type="button" data-ctx="auto" class="on">Auto</button>
+        <button type="button" data-ctx="morning">AM</button>
+        <button type="button" data-ctx="daytime">Day</button>
+        <button type="button" data-ctx="evening">Eve</button>
+        <button type="button" data-ctx="night">Night</button>
+      </div>
+      <button type="button" class="dtype-btn" id="dayTypeBtn" aria-label="Change today’s day type">Day: Regular ▾</button>
+    </div>
     <div id="holyBanner" class="banner hide"></div>
     <div id="makeup" class="note hide"></div>
     <div id="sickNote" class="note sicknote hide"></div>
+    <div id="recoveryCard" class="soft-card hide"></div>
+    <div id="adaptiveCard" class="soft-card hide"></div>
     <div id="dayCards"></div>
 
     <div class="card hero">
@@ -370,7 +404,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       </div>
     </div>
 
-    <div class="ctrl-row">
+    <div class="ctrl-row" id="ctrlRow">
       <button class="btn s" id="undo" type="button" aria-label="Undo one bead">↶ −1 bead</button>
       <div class="step">
         <span class="small" style="line-height:1.2">Morning<br>beads</span>
@@ -380,57 +414,73 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       </div>
     </div>
 
+    <div class="recog-bar hide" id="morningRecog"></div>
+
     <input type="text" id="sankalpa" placeholder="🌅 Today’s sankalpa (optional)" style="margin:2px 0 8px">
 
-    <div class="card">
-      <div class="row" style="margin:0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Gītā study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
+    <details class="card" id="gitaCard" open>
+      <summary><span>📖 Scripture &amp; reflection</span><span class="state-tag" id="gitaStateTag">Not recorded</span></summary>
+      <div class="row" style="margin:8px 0 0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Gītā study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
+      <div class="row" style="margin:6px 0 0;justify-content:flex-start;gap:6px"><button type="button" class="btn xs" id="gitaStateCycle">Status: Not recorded</button></div>
       <div class="row" style="margin:8px 0 0"><input type="text" id="bookmark" inputmode="decimal" placeholder="Chapter.verse, e.g. 2.47" style="flex:1"><button class="btn s" id="bmSave" type="button">Save</button></div>
       <div class="small" id="lastRead" style="margin-top:6px"></div>
-      <input type="text" id="studyNote" placeholder="Study note for today (optional)" style="margin-top:8px">
+      <input type="text" id="studyNote" placeholder="Study note or reflection for today (optional)" style="margin-top:8px">
       <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">
         <button class="btn s" id="copySum" type="button">Copy for Sadhana</button>
         <button class="btn s" id="copyObs" type="button">Copy for Obsidian</button>
         <button class="btn s" id="waToday" type="button">💬 WhatsApp</button>
       </div>
-    </div>
+    </details>
 
-    <div class="card">
-      <div class="card-hd"><b>Om Tat Sat · meals offered</b><span class="pill" id="mealsBadge">0/3</span></div>
-      <div class="meals" id="meals"></div>
-    </div>
+    <details class="card" id="mealsCard" open>
+      <summary><span>Om Tat Sat · meals offered</span><span class="pill" id="mealsBadge">0/3</span></summary>
+      <div class="meals" id="meals" style="margin-top:8px"></div>
+      <div class="small" style="margin-top:6px">Tap a meal when offered. Unchecked means not recorded yet (never assumed missed).</div>
+    </details>
 
     <details class="card" id="altarCard" open>
       <summary><span>Tulasī &amp; altar</span><span class="pill" id="altarBadge">0/3</span></summary>
       <div id="altarList" style="margin-top:6px"></div>
     </details>
 
-    <div class="card" id="listenCard">
-      <div class="card-hd"><b>🎧 Listening log</b><span class="small" id="listenTot"></span></div>
-      <div class="small">Time spent hearing scripture, classes, or audiobooks. Not counted as rounds.</div>
+    <details class="card" id="listenCard" open>
+      <summary><span>🎧 Listening log</span><span class="small" id="listenTot"></span></summary>
+      <div class="small" style="margin-top:6px">Time spent hearing scripture, classes, or audiobooks. Not counted as rounds.</div>
       <div id="listenToday" style="margin-top:6px"></div>
       <div class="row" style="margin:10px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">
         <button class="btn s" id="listenAdd" type="button">➕ Add listening</button>
         <button class="btn s" id="hTimerBtn" type="button">▶ Start hearing</button>
         <span class="small" id="hTimerClock" style="font-variant-numeric:tabular-nums"></span>
       </div>
-    </div>
+    </details>
+
+    <details class="card" id="tomorrowCard">
+      <summary><span>🌙 Tomorrow’s preparation</span><span class="small" id="tomorrowTag"></span></summary>
+      <div id="tomorrowBody" style="margin-top:8px"></div>
+    </details>
 
     <div class="card"><div class="verse" id="verse"></div></div>
 
     <div class="row" id="todayBtns" style="justify-content:center;flex-wrap:wrap">
-      <button class="btn s sickbtn" id="sickBtn" type="button">🤒 Mark today as sick day</button>
+      <button class="btn s sickbtn" id="sickBtn" type="button">🤒 Sick / rest day</button>
+      <button class="btn s" id="undoRoundBtn" type="button">↶ Correct −1 round</button>
       <button class="btn s" id="editToday" type="button">Edit today’s numbers</button>
     </div>
   </section>
 
   <section id="v-plan" class="hide">
     <div class="card">
-      <div class="small" style="margin-bottom:6px">Today’s plan</div>
-      <div class="seg" id="typeSeg"></div>
+      <div class="small" style="margin-bottom:6px">Today’s day type &amp; plan</div>
+      <div class="seg" id="typeSeg" style="flex-wrap:wrap"></div>
       <div class="small" id="typeNote" style="margin-top:6px"></div>
+      <div class="row" id="planLockRow" style="margin:8px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn xs" id="planLockBtn" type="button">🔓 Lock today’s plan</button>
+        <button class="btn xs hide" id="planResetDayBtn" type="button">Reset today to template</button>
+      </div>
     </div>
+    <div id="planAdaptBanner" class="soft-card hide"></div>
     <div id="planList"></div>
-    <div class="small" style="margin:10px 4px">Times can be changed in Settings.</div>
+    <div class="small" style="margin:10px 4px">Edit times, round allocations, and protected (fixed) windows in Settings.</div>
     <div class="card">
       <b>Reminders</b>
       <p class="small">Block reminders: a notification at each block’s start time. Phones only deliver these reliably while the app is open or recently used, so keep your real alarms in the Clock app. The app can’t set phone alarms.</p>
@@ -440,9 +490,10 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
   </section>
 
   <section id="v-holy" class="hide">
+    <div id="calExpiryBanner" class="banner hide"></div>
     <div id="holyNext" class="banner hide"></div>
     <div id="holyList"></div>
-    <div class="small" style="margin:12px 4px">Dates: ISKCON Vaisnava calendar (GCal) via vaisnavacalendar.info, Dallas location, which shares Lubbock’s time zone. Break-fast windows use Lubbock sunrise and stay inside the Dallas window. Add or edit dates in Settings.</div>
+    <div class="small" id="holySourceNote" style="margin:12px 4px">Dates: ISKCON Vaishnava calendar (GCal) for Lubbock, Texas (America/Chicago). Break-fast windows use Lubbock sunrise. Add or edit dates in Settings.</div>
   </section>
 
   <section id="v-hist" class="hide">
@@ -621,8 +672,17 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       </div>
     </div>
     <div class="card">
-      <b>Japa</b>
-      <label class="f"><span>Daily rounds (base target)</span><input type="number" id="sBase" min="1" max="64"></label>
+      <b>Japa &amp; gentle recovery</b>
+      <label class="f"><span>Daily rounds (base commitment)</span><input type="number" id="sBase" min="1" max="64"></label>
+      <div class="grid2">
+        <label class="f"><span>Shortfall recovery</span><select id="sRecovMode"><option value="spread">Spread gently across days</option><option value="next-day">Next day only</option><option value="off">Off (no suggestions)</option></select></label>
+        <label class="f"><span>Max recovery / day</span><input type="number" id="sRecovMax" min="1" max="8" value="2"></label>
+      </div>
+      <div class="grid2">
+        <label class="f"><span>Ekadashi extra rounds</span><select id="sEkExtra"><option value="0">Ask each time (0 auto)</option><option value="2">+2 rounds</option><option value="4">+4 rounds</option><option value="8">+8 rounds</option></select></label>
+        <label class="f"><span>Chanting controls</span><select id="sHand"><option value="right">Right-handed</option><option value="left">Left-handed</option></select></label>
+      </div>
+      <label class="f"><span>Time zone (calendar &amp; midnight rollover)</span><select id="sTz"><option value="America/Chicago">Lubbock, Texas (Central · America/Chicago)</option><option value="America/New_York">Eastern (America/New_York)</option><option value="America/Denver">Mountain (America/Denver)</option><option value="America/Los_Angeles">Pacific (America/Los_Angeles)</option><option value="Asia/Kolkata">India (Asia/Kolkata)</option></select></label>
       <label class="chk"><input type="checkbox" id="sTapGuard"> Accidental tap guard (ignore taps faster than 1.5s)</label>
       <label class="chk"><input type="checkbox" id="sVibBead"> Short buzz on every bead</label>
       <label class="chk"><input type="checkbox" id="sVibRound"> Longer buzz at each round</label>
@@ -653,12 +713,13 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     <div class="card">
       <b>Daily plans</b>
       <div class="seg" id="planEditSeg" style="margin:8px 0"></div>
-      <div class="small">Label · start · end (end optional)</div>
+      <div class="small">Label · start · end · rounds · 🔒 fixed (never auto-shifted)</div>
       <div id="planEdit"></div>
       <div class="row"><button class="btn s" id="addBlock" type="button">+ Add block</button><button class="btn s" id="resetPlans" type="button">Restore default times</button></div>
     </div>
     <div class="card">
       <b>Holy days</b>
+      <div class="small" id="sCalMeta" style="margin-bottom:6px"></div>
       <div class="grid2">
         <label class="f"><span>Date</span><input type="date" id="hDate"></label>
         <label class="f"><span>Type</span><select id="hType"><option value="ekadashi">Ekadashi</option><option value="festival">Festival</option></select></label>
@@ -683,8 +744,13 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <button class="btn" id="icsBtn" type="button">Download all as .ics</button>
     </details>
     <div class="card">
+      <b>Device storage (cloud-first)</b>
+      <p class="small">Your sadhana history lives in the cloud. Only a tiny active-round safety checkpoint (&lt; 2 KB) stays on your phone. Prayer audio can be streamed via link (0 KB on phone) or kept locally. <span id="auUsage"></span> <span id="devStoreEst"></span></p>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn s" id="clearLocalStorageBtn" type="button">🧹 Clear local audio &amp; caches</button></div>
+    </div>
+    <div class="card">
       <b>Backup</b>
-      <p class="small">JSON backups include your rounds, notes, and settings, but not prayer audio. Audio files stay only on this phone and work offline. <span id="auUsage"></span></p>
+      <p class="small">JSON backups include your rounds, notes, and settings, but not local audio files.</p>
       <div class="row"><button class="btn" id="expBtn" type="button">Export backup file</button><button class="btn" id="expCopy" type="button">Copy JSON</button></div>
       <label class="f"><span>Import: paste backup JSON or pick a file</span><textarea id="impText"></textarea></label>
       <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn" type="button">Import</button></div>
@@ -748,10 +814,57 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 <script>
 /* Sadhana Japa core logic: pure functions, testable in node */
 var SL = (function () {
-  var BEADS = 108, MIN = 60000;
+  var BEADS = 108;
+  var DEFAULT_TZ = 'America/Chicago';
+  var DEFAULT_CAL_META = {
+    location: 'Lubbock, Texas',
+    timeZone: DEFAULT_TZ,
+    source: 'ISKCON / Gaudiya Vaishnava Calendar (Lubbock, TX)'
+  };
   var DEFAULT_ALTAR = ['Offer water to Tulasi', 'Clean the altar', 'Offer obeisances (pranama)'];
+  var DAY_TYPES = ['regular', 'late', 'sick', 'travel', 'festival', 'custom'];
+  var ACTIVITY_STATES = ['not_recorded', 'completed', 'not_completed', 'not_applicable'];
+
   function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function dateKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function dateKey(d, tz) {
+    var dt = d || new Date();
+    if (tz) {
+      try {
+        var parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
+        }).formatToParts(dt);
+        var y = '', m = '', day = '';
+        parts.forEach(function (p) {
+          if (p.type === 'year') y = p.value;
+          else if (p.type === 'month') m = p.value;
+          else if (p.type === 'day') day = p.value;
+        });
+        if (y && m && day) return y + '-' + m + '-' + day;
+      } catch (e) {}
+    }
+    return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+  }
+  function timeNowParts(d, tz) {
+    var dt = d || new Date();
+    if (tz) {
+      try {
+        var parts = new Intl.DateTimeFormat('en-US', {
+          timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).formatToParts(dt);
+        var h = null, m = null;
+        parts.forEach(function (p) {
+          if (p.type === 'hour') h = parseInt(p.value, 10);
+          else if (p.type === 'minute') m = parseInt(p.value, 10);
+        });
+        if (h != null && m != null && !isNaN(h) && !isNaN(m)) {
+          h = h % 24;
+          return { hour: h, minute: m, totalMin: h * 60 + m, hhmm: pad(h) + ':' + pad(m) };
+        }
+      } catch (e) {}
+    }
+    var lh = dt.getHours(), lm = dt.getMinutes();
+    return { hour: lh, minute: lm, totalMin: lh * 60 + lm, hhmm: pad(lh) + ':' + pad(lm) };
+  }
   function keyToUTC(k) { var p = k.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
   function daysBetween(a, b) { return Math.round((keyToUTC(b) - keyToUTC(a)) / 86400000); }
   function addDays(k, n) { var d = new Date(keyToUTC(k) + n * 86400000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
@@ -764,14 +877,39 @@ var SL = (function () {
     var s = Math.max(0, (prevTarget || 0) - (prevTotal || 0));
     return Math.min(s, base);
   }
+  function makeRoundId(date, seq) {
+    return 'r_' + String(date || 'day') + '_' + String(seq || 1) + '_' + Math.random().toString(36).slice(2, 7);
+  }
   function newDay(date, base, carry) {
-    return { date: date, counter: 0, morning: 0, carry: carry || 0, target: base + (carry || 0), gita: false, rounds: [], curStart: null, altar: {}, note: '', bm: '', meals: {}, sankalpa: '', override: false, fastBroken: false };
+    return {
+      date: date, counter: 0, morning: 0, carry: carry || 0, target: base + (carry || 0),
+      holyExtra: 0, recoveryRounds: 0, roundIds: [],
+      dayType: null, gita: false, altar: {}, note: '', bm: '', wakeConfirmed: false,
+      firstActivityAt: '', firstJapaAt: '', firstSevaAt: '', firstStudyAt: '',
+      activityStates: {}, planLocked: false, acceptedPlan: null, planDismissed: false,
+      meals: {}, sankalpa: '', override: false, fastBroken: false, listen: []
+    };
   }
   function blankState(today) {
     return {
-      version: 8, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
-      paceLog: [], lastExport: null, backupSnooze: null,
-      settings: { baseTarget: 16, tapGuard: false, vibBead: false, vibRound: true, wakeLock: true, theme: 'auto', gitaTarget: 'vedabase', gitaCustomUrl: '', pace: 'adaptive', chimeRound: false, chimeBlocks: false, notify: false, showPhonetics: true, audioSpeeds: {}, mentors: { anjanaPhone: '', rajPhone: '' }, recentListening: [], altarItems: DEFAULT_ALTAR.slice(), plans: defaultPlans(), dayTypes: { '2026-11-25': 'late', '2026-11-26': 'weekend', '2026-11-27': 'late' } },
+      version: 9, migrations: { kartikBackfillV1: true, kartikBackfillV2: true }, anjana: [],
+      lastExport: null, backupSnooze: null,
+      settings: {
+        baseTarget: 16, tapGuard: false, vibBead: false, vibRound: true, wakeLock: true,
+        theme: 'auto', handMode: 'right', timeZone: DEFAULT_TZ,
+        calendarMeta: { location: DEFAULT_CAL_META.location, timeZone: DEFAULT_CAL_META.timeZone, source: DEFAULT_CAL_META.source },
+        recoveryMode: 'spread', recoveryMaxPerDay: 2,
+        recoveryPlan: null,
+        ekadashiExtraRounds: 0,
+        dashboardOverride: 'auto',
+        gitaTarget: 'vedabase', gitaCustomUrl: '',
+        chimeRound: false, chimeBlocks: false, notify: false, showPhonetics: true,
+        audioSpeeds: {}, audioLinks: {},
+        mentors: { anjanaPhone: '', rajPhone: '' },
+        recentListening: [], altarItems: DEFAULT_ALTAR.slice(),
+        plans: defaultPlans(),
+        dayTypes: { '2026-11-25': 'late', '2026-11-26': 'weekend', '2026-11-27': 'late' }
+      },
       today: newDay(today, 16, 0),
       history: {},
       bookmark: '',
@@ -781,8 +919,21 @@ var SL = (function () {
   // Save yesterday into history. If a higher total was already logged (e.g. edited in History), keep it.
   function recordDay(state, t, total) {
     var items = state.settings.altarItems || [], done = items.filter(function (it) { return t.altar && t.altar[it]; }).length;
-    var rec = { rounds: total, target: t.target, gita: !!t.gita, morning: t.morning, counter: t.counter, note: t.note || '', bm: t.bm || '', sankalpa: t.sankalpa || '', meals: { b: !!(t.meals && t.meals.b), l: !!(t.meals && t.meals.l), d: !!(t.meals && t.meals.d) }, override: !!t.override, altar: { done: done, of: items.length, items: items.filter(function (it) { return t.altar && t.altar[it]; }) } };
-    if (t.sick) rec.sick = true;
+    var rec = {
+      rounds: total, target: t.target, gita: !!t.gita, morning: t.morning, counter: t.counter,
+      holyExtra: t.holyExtra || 0, recoveryRounds: t.recoveryRounds || 0,
+      roundIds: Array.isArray(t.roundIds) ? t.roundIds.slice() : [],
+      dayType: t.dayType || (t.sick ? 'sick' : null),
+      firstActivityAt: t.firstActivityAt || '', firstJapaAt: t.firstJapaAt || '',
+      firstSevaAt: t.firstSevaAt || '', firstStudyAt: t.firstStudyAt || '',
+      wakeConfirmed: !!t.wakeConfirmed,
+      activityStates: Object.assign({}, t.activityStates || {}),
+      note: t.note || '', bm: t.bm || '', sankalpa: t.sankalpa || '',
+      meals: { b: !!(t.meals && t.meals.b), l: !!(t.meals && t.meals.l), d: !!(t.meals && t.meals.d) },
+      override: !!t.override,
+      altar: { done: done, of: items.length, items: items.filter(function (it) { return t.altar && t.altar[it]; }) }
+    };
+    if (t.sick || t.dayType === 'sick') rec.sick = true;
     if (Array.isArray(t.listen) && t.listen.length) rec.listen = t.listen.map(function (x) { return { what: x.what, minutes: x.minutes }; });
     var existing = state.history[t.date];
     if (existing && Array.isArray(existing.listen) && existing.listen.length && !rec.listen) rec.listen = existing.listen;
@@ -795,38 +946,143 @@ var SL = (function () {
     state.history[t.date] = rec;
     return rec;
   }
-  // Non-override target for a date = base + shortfall from the immediately previous day only.
-  // v9 carry rule (documented in build-notes/README.md):
-  //   target(D) = 16 + shortfall of day D-1, where shortfall = displayed target(D-1) - rounds(D-1),
-  //   capped at 16. Only the immediately previous calendar day counts (no chaining further back).
-  //   If D-1's displayed target already included makeup, its shortfall against that displayed target
-  //   still carries once (Nov 27: 11/25 -> Nov 28 target 30). It is never added again after that.
-  //   Exceptions (carry 0): D-1 is a sick day; D-1 was a manual one-day target override;
-  //   D-1 has no record at all (the app was not opened and nothing was logged).
   function prevDayRecord(state, date) {
     var y = addDays(date, -1);
-    if (state.today && state.today.date === y) { var t = state.today; return { rounds: totalRounds(t), target: t.target, override: !!t.override, sick: !!t.sick }; }
+    if (state.today && state.today.date === y) { var t = state.today; return { rounds: totalRounds(t), target: t.target, baseTarget: (state.settings && state.settings.baseTarget) || 16, override: !!t.override, sick: !!(t.sick || t.dayType === 'sick') }; }
     return state.history[y] || null;
   }
   function carryInfo(state, date) {
     var base = (state.settings && state.settings.baseTarget) || 16, prev = prevDayRecord(state, date);
     if (!prev) return { carry: 0, reason: 'no-record' };
-    if (prev.sick) return { carry: 0, reason: 'sick' };
+    if (prev.sick || prev.dayType === 'sick') return { carry: 0, reason: 'sick' };
     if (prev.override) return { carry: 0, reason: 'override' };
-    return { carry: computeCarry(prev.target, prev.rounds, base), reason: 'shortfall' };
+    // Never compound previous recovery rounds: compute shortfall against yesterday's base + explicit commitment (or displayed target if no separate base recorded)
+    var refTarget = prev.recoveryRounds ? Math.max(base, (prev.target || base) - (prev.recoveryRounds || 0)) : (prev.target || base);
+    return { carry: computeCarry(refTarget, prev.rounds, base), reason: 'shortfall' };
   }
   function expectedTarget(state, date) {
     var base = (state.settings && state.settings.baseTarget) || 16;
-    return base + carryInfo(state, date).carry;
+    var mode = (state.settings && state.settings.recoveryMode) || 'spread';
+    if (mode === 'off') return base;
+    if (mode === 'next-day') return base + carryInfo(state, date).carry;
+    // In 'spread' mode, base commitment stays clean until the user accepts a gentle recovery plan (or has an active accepted recovery plan)
+    var rp = state.settings && state.settings.recoveryPlan;
+    if (rp && rp.active && !rp.paused && !rp.dismissed && rp.remaining > 0) {
+      var perDay = Math.max(1, Math.min(8, rp.maxPerDay || (state.settings && state.settings.recoveryMaxPerDay) || 2));
+      return base + Math.min(rp.remaining, perDay);
+    }
+    return base;
   }
-  // Repair today's target from yesterday's history (does not touch override days). Safe to run every load.
+  function computeRecoverySuggestion(state, date) {
+    if (!state || !state.settings) return null;
+    var mode = state.settings.recoveryMode || 'spread';
+    if (mode === 'off') return null;
+    var base = state.settings.baseTarget || 16;
+    var maxPerDay = Math.max(1, Math.min(8, state.settings.recoveryMaxPerDay || 2));
+    var y = addDays(date, -1);
+    var info = carryInfo(state, date);
+    var existing = state.settings.recoveryPlan;
+
+    // Active accepted plan already running
+    if (existing && existing.active && !existing.dismissed && existing.remaining > 0) {
+      var todayAlloc = existing.paused ? 0 : Math.min(existing.remaining, existing.maxPerDay || maxPerDay);
+      return {
+        kind: 'active',
+        paused: !!existing.paused,
+        remaining: existing.remaining,
+        maxPerDay: existing.maxPerDay || maxPerDay,
+        todayRounds: todayAlloc,
+        daysLeft: Math.ceil(existing.remaining / (existing.maxPerDay || maxPerDay)),
+        sourceDate: existing.sourceDate || y
+      };
+    }
+
+    // No shortfall yesterday or already handled/dismissed for yesterday
+    if (info.carry <= 0) return null;
+    if (existing && existing.sourceDate === y && existing.dismissed) return null;
+
+    var perDay = mode === 'next-day' ? info.carry : Math.min(info.carry, maxPerDay);
+    return {
+      kind: 'suggested',
+      shortfall: info.carry,
+      remaining: info.carry,
+      maxPerDay: perDay,
+      todayRounds: perDay,
+      daysLeft: Math.ceil(info.carry / perDay),
+      sourceDate: y
+    };
+  }
+  function applyTargetBreakdown(state) {
+    if (!state || !state.today || state.today.override) return false;
+    var t = state.today;
+    var base = (state.settings && state.settings.baseTarget) || 16;
+    var holyExtra = Math.max(0, t.holyExtra || 0);
+    var recov = 0;
+    var mode = (state.settings && state.settings.recoveryMode) || 'spread';
+    if (mode === 'next-day') {
+      recov = carryInfo(state, t.date).carry;
+    } else if (mode === 'spread') {
+      var rp = state.settings && state.settings.recoveryPlan;
+      if (rp && rp.active && !rp.paused && !rp.dismissed && rp.remaining > 0) {
+        var cap = Math.max(1, Math.min(8, rp.maxPerDay || state.settings.recoveryMaxPerDay || 2));
+        recov = Math.min(rp.remaining, cap);
+      }
+    }
+    var newTarget = base + holyExtra + recov;
+    var changed = (t.target !== newTarget || (t.carry || 0) !== recov || (t.recoveryRounds || 0) !== recov);
+    t.recoveryRounds = recov;
+    t.carry = recov;
+    t.target = newTarget;
+    return changed;
+  }
+  function acceptRecovery(state, date, customMaxPerDay) {
+    var sug = computeRecoverySuggestion(state, date);
+    if (!sug) return false;
+    var perDay = Math.max(1, Math.min(8, customMaxPerDay || sug.maxPerDay || state.settings.recoveryMaxPerDay || 2));
+    state.settings.recoveryPlan = {
+      active: true,
+      paused: false,
+      dismissed: false,
+      remaining: sug.remaining,
+      maxPerDay: perDay,
+      sourceDate: sug.sourceDate,
+      startedDate: date
+    };
+    applyTargetBreakdown(state);
+    return true;
+  }
+  function pauseRecovery(state, paused) {
+    var rp = state.settings && state.settings.recoveryPlan;
+    if (!rp) return false;
+    rp.paused = paused !== undefined ? !!paused : !rp.paused;
+    applyTargetBreakdown(state);
+    return true;
+  }
+  function dismissRecovery(state, date) {
+    var y = addDays(date, -1);
+    var cur = state.settings && state.settings.recoveryPlan;
+    state.settings.recoveryPlan = {
+      active: false,
+      paused: false,
+      dismissed: true,
+      remaining: 0,
+      maxPerDay: (cur && cur.maxPerDay) || state.settings.recoveryMaxPerDay || 2,
+      sourceDate: (cur && cur.sourceDate) || y
+    };
+    applyTargetBreakdown(state);
+    return true;
+  }
+  // Repair today's target from yesterday's history / active recovery / configured Ekadashi preference (does not touch manual override days).
   function syncTodayCarry(state) {
     if (!state || !state.today || state.today.override) return false;
-    var base = (state.settings && state.settings.baseTarget) || 16, exp = expectedTarget(state, state.today.date), carry = exp - base;
-    if (state.today.target === exp && (state.today.carry || 0) === carry) return false;
-    state.today.target = exp;
-    state.today.carry = carry;
-    return true;
+    // Apply explicitly configured Ekadashi extra rounds if user opted in (> 0) and today is an Ekadashi
+    if (state.settings && state.settings.ekadashiExtraRounds > 0 && Array.isArray(state.holy)) {
+      var ht = holyToday(state.holy, state.today.date);
+      if (ht.fast && !state.today.holyExtra && !state.today.sick && state.today.dayType !== 'sick') {
+        state.today.holyExtra = state.settings.ekadashiExtraRounds;
+      }
+    }
+    return applyTargetBreakdown(state);
   }
   // Roll the day over if the calendar date changed. Returns true if it rolled.
   function rollover(state, todayKey) {
@@ -834,14 +1090,21 @@ var SL = (function () {
     if (!t || t.date === todayKey) return false;
     if (daysBetween(t.date, todayKey) < 0) return false; // clock went backwards: leave data alone
     var total = totalRounds(t);
+    // Credit any completed recovery rounds from yesterday against an active multi-day recovery plan
+    var rp = state.settings && state.settings.recoveryPlan;
+    if (rp && rp.active && !rp.paused && rp.remaining > 0) {
+      var extraDone = Math.max(0, total - (base + (t.holyExtra || 0)));
+      if (extraDone > 0) {
+        rp.remaining = Math.max(0, rp.remaining - extraDone);
+        if (rp.remaining === 0) rp.active = false;
+      }
+    }
     recordDay(state, t, total);
     var nd = newDay(todayKey, base, 0);
     var pre = state.history[todayKey];
-    if (pre && pre.sick) nd.sick = true;
+    if (pre && pre.sick) { nd.sick = true; nd.dayType = 'sick'; }
     if (pre && Array.isArray(pre.listen) && pre.listen.length) nd.listen = pre.listen.map(function (x) { return { what: x.what, minutes: x.minutes }; });
     state.today = nd;
-    // v9: carry from the immediately previous calendar day in History, even if the app was closed for
-    // several days (older versions required gap === 1 and dropped the carry).
     syncTodayCarry(state);
     return true;
   }
@@ -862,19 +1125,48 @@ var SL = (function () {
   }
   function defaultPlans() {
     var eve = [
-      { label: '5 evening rounds', start: '20:30', end: '21:20', kind: 'rounds' },
-      { label: 'Bhagavad Gita study', start: '21:25', end: '21:40', kind: 'study' },
-      { label: 'Bed', start: '22:00', end: '', kind: 'bed' }
+      { label: '5 evening rounds', start: '20:30', end: '21:20', kind: 'rounds', rounds: 5, fixed: false },
+      { label: 'Bhagavad Gita study', start: '21:25', end: '21:40', kind: 'study', rounds: 0, fixed: false },
+      { label: 'Bed', start: '22:00', end: '', kind: 'bed', rounds: 0, fixed: true }
     ];
-    function c(a) { return a.map(function (b) { return { label: b.label, start: b.start, end: b.end, kind: b.kind }; }); }
+    function c(a) { return a.map(function (b) { return { label: b.label, start: b.start, end: b.end, kind: b.kind, rounds: b.rounds || 0, fixed: !!b.fixed }; }); }
     return {
-      weekday: [{ label: 'Wake', start: '04:25', end: '', kind: 'wake' }, { label: '8 morning rounds', start: '04:50', end: '06:10', kind: 'rounds' }, { label: '3 lunch rounds', start: '15:30', end: '', kind: 'rounds' }].concat(c(eve)),
-      late: [{ label: 'Wake', start: '05:10', end: '', kind: 'wake' }, { label: 'Morning rounds', start: '05:35', end: '07:25', kind: 'rounds' }, { label: '3 lunch rounds', start: '13:00', end: '', kind: 'rounds' }].concat(c(eve)),
-      weekend: [{ label: 'Wake', start: '05:55', end: '', kind: 'wake' }, { label: '8 morning rounds', start: '06:20', end: '07:40', kind: 'rounds' }].concat(c(eve))
+      weekday: [
+        { label: 'Wake', start: '04:25', end: '', kind: 'wake', rounds: 0, fixed: true },
+        { label: '8 morning rounds', start: '04:50', end: '06:10', kind: 'rounds', rounds: 8, fixed: false },
+        { label: '3 lunch rounds', start: '15:30', end: '16:05', kind: 'rounds', rounds: 3, fixed: false }
+      ].concat(c(eve)),
+      late: [
+        { label: 'Wake', start: '05:10', end: '', kind: 'wake', rounds: 0, fixed: true },
+        { label: 'Morning rounds', start: '05:35', end: '07:25', kind: 'rounds', rounds: 8, fixed: false },
+        { label: '3 lunch rounds', start: '13:00', end: '13:40', kind: 'rounds', rounds: 3, fixed: false }
+      ].concat(c(eve)),
+      weekend: [
+        { label: 'Wake', start: '05:55', end: '', kind: 'wake', rounds: 0, fixed: true },
+        { label: '8 morning rounds', start: '06:20', end: '07:40', kind: 'rounds', rounds: 8, fixed: false },
+        { label: '3 midday rounds', start: '14:00', end: '14:40', kind: 'rounds', rounds: 3, fixed: false }
+      ].concat(c(eve))
     };
   }
-  function dayType(key, overrides) {
+  function inferBlockRounds(b) {
+    if (!b || b.kind !== 'rounds') return 0;
+    if (typeof b.rounds === 'number' && b.rounds > 0) return b.rounds;
+    var m = /(\d+)\s*(?:morning|lunch|midday|afternoon|evening)?\s*round/i.exec(b.label || '');
+    return m ? parseInt(m[1], 10) : 4;
+  }
+  function dayType(key, overrides, holyList, dayRec) {
+    if (dayRec && (dayRec.sick || dayRec.dayType === 'sick')) return 'sick';
     if (overrides && overrides[key]) return overrides[key];
+    if (dayRec && dayRec.dayType && dayRec.dayType !== 'regular') return dayRec.dayType;
+    if (Array.isArray(holyList)) {
+      var ht = holyToday(holyList, key);
+      if (ht.fast || ht.festivals.length) return 'festival';
+    }
+    var w = weekday(key);
+    return (w === 0 || w === 6) ? 'weekend' : 'weekday';
+  }
+  function templateKeyFor(type, key) {
+    if (type === 'weekday' || type === 'weekend' || type === 'late') return type;
     var w = weekday(key);
     return (w === 0 || w === 6) ? 'weekend' : 'weekday';
   }
@@ -883,6 +1175,85 @@ var SL = (function () {
     if (!hhmm) return '';
     var m = toMin(hhmm), h = Math.floor(m / 60), mm = m % 60, ap = h >= 12 ? 'PM' : 'AM';
     h = h % 12 || 12; return h + ':' + pad(mm) + ' ' + ap;
+  }
+  // Adaptive daily planning engine: redistributes remaining rounds across open non-fixed round windows
+  // using historical/configured window allocations ONLY (never chanting speed or round timers).
+  function buildAdaptivePlan(basePlan, opts) {
+    var o = opts || {};
+    var blocks = (basePlan || []).map(function (b) {
+      return {
+        label: b.label, start: b.start, end: b.end || '', kind: b.kind || 'other',
+        rounds: inferBlockRounds(b), fixed: !!(b.fixed || b.kind === 'wake' || b.kind === 'bed')
+      };
+    });
+    var remaining = Math.max(0, (o.targetRounds || 16) - (o.completedRounds || 0));
+    if (o.locked || o.dayType === 'sick' || remaining <= 0) {
+      return { changed: false, blocks: blocks, summary: '', overflow: 0, remaining: remaining };
+    }
+    var nowMin = typeof o.nowMin === 'number' ? o.nowMin : 0;
+    // Find open, non-fixed round blocks that haven't finished yet
+    var openIdxs = [];
+    blocks.forEach(function (b, idx) {
+      if (b.kind !== 'rounds' || b.fixed) return;
+      var s = toMin(b.start), e = b.end ? toMin(b.end) : (s != null ? s + 40 : null);
+      if (e == null || e > nowMin) openIdxs.push(idx);
+    });
+    if (!openIdxs.length) {
+      return { changed: false, blocks: blocks, summary: remaining > 0 ? (remaining + ' rounds still remaining — take them gently when a quiet pocket opens.') : '', overflow: remaining, remaining: remaining };
+    }
+    var plannedOpen = openIdxs.reduce(function (acc, idx) { return acc + (blocks[idx].rounds || 0); }, 0);
+    if (plannedOpen === remaining) {
+      return { changed: false, blocks: blocks, summary: '', overflow: 0, remaining: remaining };
+    }
+    // Gentle per-window cap so evenings / lunch aren't overloaded past bedtime
+    var caps = openIdxs.map(function (idx) {
+      var b = blocks[idx], baseR = Math.max(1, b.rounds || 4), s = toMin(b.start) || 0;
+      var maxAdd = s >= 19 * 60 ? 3 : 4; // protect bedtime in evening windows
+      return Math.min(12, baseR + maxAdd);
+    });
+    var alloc = openIdxs.map(function (idx) { return Math.max(1, blocks[idx].rounds || 3); });
+    var sumAlloc = alloc.reduce(function (a, b) { return a + b; }, 0);
+
+    if (remaining < sumAlloc) {
+      // Scale down proportionally from earlier/larger windows cleanly
+      var toTrim = sumAlloc - remaining, guard = 0;
+      while (toTrim > 0 && guard++ < 100) {
+        for (var i = 0; i < alloc.length && toTrim > 0; i++) {
+          if (alloc[i] > 1) { alloc[i]--; toTrim--; }
+        }
+        if (toTrim > 0) {
+          for (var j = alloc.length - 1; j >= 0 && toTrim > 0; j--) {
+            if (alloc[j] > 0) { alloc[j]--; toTrim--; }
+          }
+        }
+      }
+    } else if (remaining > sumAlloc) {
+      // Spread extra rounds gently across open windows up to each window's cap
+      var toAdd = remaining - sumAlloc, guard2 = 0;
+      while (toAdd > 0 && guard2++ < 100) {
+        var addedAny = false;
+        for (var k = 0; k < alloc.length && toAdd > 0; k++) {
+          if (alloc[k] < caps[k]) { alloc[k]++; toAdd--; addedAny = true; }
+        }
+        if (!addedAny) break;
+      }
+    }
+    var assigned = alloc.reduce(function (a, b) { return a + b; }, 0);
+    var overflow = Math.max(0, remaining - assigned);
+    var adjusted = blocks.map(function (b) { return Object.assign({}, b); });
+    var parts = [];
+    openIdxs.forEach(function (idx, pos) {
+      var n = alloc[pos], old = adjusted[idx].rounds;
+      adjusted[idx].rounds = n;
+      adjusted[idx].adjusted = (n !== old);
+      // Update displayed numeric prefix if label starts with a round count
+      var cleanLabel = adjusted[idx].label.replace(/^\d+\s+/, '');
+      adjusted[idx].label = n + ' ' + (cleanLabel.toLowerCase().indexOf('round') >= 0 ? cleanLabel : (cleanLabel + ' (' + n + ' rounds)'));
+      parts.push(n + ' at ' + fmt12(adjusted[idx].start));
+    });
+    var summary = 'Suggested redistribution for ' + remaining + ' remaining rounds: ' + parts.join(' · ') +
+      (overflow > 0 ? (' (' + overflow + ' left flexible to protect bedtime)') : '') + '.';
+    return { changed: true, blocks: adjusted, summary: summary, overflow: overflow, remaining: remaining };
   }
   // Index of the current block, or the next upcoming one; -1 if the day is done.
   function blockStatus(plan, nowMin) {
@@ -904,6 +1275,127 @@ var SL = (function () {
     }
     res.sort(function (a, b) { return a.days - b.days || (a.kind === 'break' ? -1 : 1); });
     return res;
+  }
+  function calendarStatus(holyList, todayKey) {
+    var dates = (holyList || []).map(function (e) { return e.breakDate || e.date; }).filter(Boolean).sort();
+    var validThrough = dates.length ? dates[dates.length - 1] : null;
+    if (!validThrough) return { validThrough: null, daysRemaining: -1, expiringSoon: true, expired: true };
+    var daysRemaining = daysBetween(todayKey, validThrough);
+    return { validThrough: validThrough, daysRemaining: daysRemaining, expiringSoon: daysRemaining <= 60, expired: daysRemaining < 0 };
+  }
+  function holyRecommendedPrayer(ht) {
+    if (!ht) return null;
+    var names = [];
+    if (ht.fast && ht.fast.name) names.push(ht.fast.name);
+    (ht.festivals || []).forEach(function (f) { if (f.name) names.push(f.name); });
+    var joined = names.join(' ').toLowerCase();
+    if (joined.indexOf('narasimha') >= 0) return { id: 'narasimha', label: 'Narasimha Praṇāma' };
+    if (joined.indexOf('prabhupada') >= 0) return { id: 'guru', label: 'Śrīla Prabhupāda Praṇāma' };
+    if (joined.indexOf('nityananda') >= 0 || joined.indexOf('gaura') >= 0) return { id: 'caitanya', label: 'Pañca-tattva & Caitanya Praṇāma' };
+    if (ht.fast) return { id: 'maha', label: 'Pañca-tattva & Mahā-mantra' };
+    return null;
+  }
+  function dashboardContext(hour, override) {
+    if (override && override !== 'auto' && ['morning', 'daytime', 'evening', 'night'].indexOf(override) >= 0) return override;
+    if (hour < 11) return 'morning';
+    if (hour < 17) return 'daytime';
+    if (hour < 21) return 'evening';
+    return 'night';
+  }
+  function noteFirstActivity(day, kind, hhmm) {
+    if (!day || !hhmm) return false;
+    var changed = false;
+    if (!day.firstActivityAt) { day.firstActivityAt = hhmm; changed = true; }
+    if (kind === 'japa' && !day.firstJapaAt) { day.firstJapaAt = hhmm; changed = true; }
+    if (kind === 'seva' && !day.firstSevaAt) { day.firstSevaAt = hhmm; changed = true; }
+    if (kind === 'study' && !day.firstStudyAt) { day.firstStudyAt = hhmm; changed = true; }
+    return changed;
+  }
+  function getActivityState(day, key) {
+    if (!day) return 'not_recorded';
+    var map = day.activityStates || {};
+    if (map[key] && ACTIVITY_STATES.indexOf(map[key]) >= 0) return map[key];
+    if (key === 'gita') return day.gita ? 'completed' : 'not_recorded';
+    if (key === 'meal_b') return (day.meals && day.meals.b) ? 'completed' : 'not_recorded';
+    if (key === 'meal_l') return (day.meals && day.meals.l) ? 'completed' : 'not_recorded';
+    if (key === 'meal_d') return (day.meals && day.meals.d) ? 'completed' : 'not_recorded';
+    return 'not_recorded';
+  }
+  function setActivityState(day, key, status) {
+    if (!day || ACTIVITY_STATES.indexOf(status) < 0) return false;
+    day.activityStates = day.activityStates || {};
+    day.activityStates[key] = status;
+    if (key === 'gita') day.gita = (status === 'completed');
+    if (key === 'meal_b' || key === 'meal_l' || key === 'meal_d') {
+      day.meals = day.meals || {};
+      day.meals[key.slice(5)] = (status === 'completed');
+    }
+    return true;
+  }
+  function buildTomorrowPreview(state, todayKey, holyList) {
+    var tomKey = addDays(todayKey, 1);
+    var dt = dayType(tomKey, state && state.settings && state.settings.dayTypes, holyList, null);
+    var ht = holyToday(holyList || [], tomKey);
+    var base = (state && state.settings && state.settings.baseTarget) || 16;
+    var holyExtra = (ht.fast && state && state.settings && state.settings.ekadashiExtraRounds > 0) ? state.settings.ekadashiExtraRounds : 0;
+    var rp = state && state.settings && state.settings.recoveryPlan;
+    var recov = (rp && rp.active && !rp.paused && !rp.dismissed && rp.remaining > 0) ? Math.min(rp.remaining, rp.maxPerDay || 2) : 0;
+    var tplKey = templateKeyFor(dt, tomKey);
+    var plan = (state && state.settings && state.settings.plans && state.settings.plans[tplKey]) || [];
+    var wakeBlock = plan.filter(function (b) { return b.kind === 'wake'; })[0];
+    return {
+      date: tomKey,
+      dayType: dt,
+      templateKey: tplKey,
+      wakeTime: wakeBlock ? wakeBlock.start : '',
+      baseTarget: base,
+      holyExtra: holyExtra,
+      recoveryRounds: recov,
+      plannedTotal: base + holyExtra + recov,
+      holy: ht
+    };
+  }
+  // Conflict-safe merge of local vs remote DailyLog so simultaneous offline edits never silently overwrite progress
+  function mergeDailyLog(localDay, remoteDay) {
+    if (!localDay) return remoteDay;
+    if (!remoteDay) return localDay;
+    var localIds = Array.isArray(localDay.roundIds) ? localDay.roundIds : [];
+    var remoteIds = Array.isArray(remoteDay.roundIds) ? remoteDay.roundIds : [];
+    var idSet = {}, mergedIds = [];
+    localIds.concat(remoteIds).forEach(function (id) {
+      if (id && !idSet[id]) { idSet[id] = true; mergedIds.push(id); }
+    });
+    var localRounds = roundsFromCounter(localDay.counter || 0);
+    var remoteRounds = roundsFromCounter(remoteDay.counter || 0);
+    var mergedCompletedRounds = Math.max(mergedIds.length, localRounds, remoteRounds);
+    // Preserve active in-round beads from the fresher device (never dropping mid-round beads)
+    var localBeads = beadsInRound(localDay.counter || 0);
+    var remoteBeads = beadsInRound(remoteDay.counter || 0);
+    var localNewer = (localDay._dirtyAt || 0) >= (remoteDay.updatedAt || 0);
+    var chosenBeads = localNewer ? localBeads : (remoteBeads || localBeads);
+    var mergedCounter = mergedCompletedRounds * BEADS + chosenBeads;
+
+    var altarMap = Object.assign({}, remoteDay.altar || {}, localDay.altar || {});
+    var listenSeen = {}, mergedListen = [];
+    (Array.isArray(remoteDay.listen) ? remoteDay.listen : []).concat(Array.isArray(localDay.listen) ? localDay.listen : []).forEach(function (x) {
+      if (!x) return;
+      var k = (x.what || '') + '|' + (x.minutes || 0);
+      if (!listenSeen[k]) { listenSeen[k] = true; mergedListen.push({ what: x.what, minutes: x.minutes }); }
+    });
+    return Object.assign({}, localNewer ? remoteDay : localDay, localNewer ? localDay : remoteDay, {
+      morning: Math.max(localDay.morning || 0, remoteDay.morning || 0),
+      counter: mergedCounter,
+      roundIds: mergedIds,
+      altar: altarMap,
+      listen: mergedListen,
+      note: (localNewer ? (localDay.note || remoteDay.note) : (remoteDay.note || localDay.note)) || '',
+      sankalpa: (localNewer ? (localDay.sankalpa || remoteDay.sankalpa) : (remoteDay.sankalpa || localDay.sankalpa)) || '',
+      bm: (localNewer ? (localDay.bm || remoteDay.bm) : (remoteDay.bm || localDay.bm)) || '',
+      firstActivityAt: localDay.firstActivityAt || remoteDay.firstActivityAt || '',
+      firstJapaAt: localDay.firstJapaAt || remoteDay.firstJapaAt || '',
+      firstSevaAt: localDay.firstSevaAt || remoteDay.firstSevaAt || '',
+      firstStudyAt: localDay.firstStudyAt || remoteDay.firstStudyAt || ''
+    });
   }
   // Kartik 2026 backfill (Oct 26 - Nov 17)
   var K_EARLY = 'K\u0101rtik early ramp (est. 7\u20139 avg)', K_RAMP = 'K\u0101rtik ramp-up schedule (confirmed)';
@@ -953,16 +1445,25 @@ var SL = (function () {
     return h;
   }
 
-  // ---- v2+: migration (never drops data; idempotent) ----
+  // ---- v2+: migration (never drops data; idempotent; strips legacy hidden pace analytics) ----
   function migrate(s) {
     if (!s || typeof s !== 'object') return s;
     var st = s.settings = s.settings || {};
     function def(o, k, v) { if (o[k] === undefined || o[k] === null) o[k] = v; }
     def(st, 'baseTarget', 16); def(st, 'tapGuard', false); def(st, 'vibBead', false); def(st, 'vibRound', true); def(st, 'wakeLock', true);
-    def(st, 'pace', 'adaptive'); def(st, 'chimeRound', false); def(st, 'chimeBlocks', false); def(st, 'notify', false);
-    def(st, 'theme', 'auto'); def(st, 'gitaTarget', 'vedabase'); def(st, 'gitaCustomUrl', '');
+    def(st, 'chimeRound', false); def(st, 'chimeBlocks', false); def(st, 'notify', false);
+    def(st, 'theme', 'auto'); def(st, 'handMode', 'right'); def(st, 'timeZone', DEFAULT_TZ);
+    def(st, 'recoveryMode', 'spread'); def(st, 'recoveryMaxPerDay', 2); def(st, 'ekadashiExtraRounds', 0);
+    def(st, 'dashboardOverride', 'auto');
+    def(st, 'gitaTarget', 'vedabase'); def(st, 'gitaCustomUrl', '');
     def(st, 'showPhonetics', true);
+    delete st.pace;
+    delete s.paceLog;
+    if (!st.calendarMeta || typeof st.calendarMeta !== 'object') {
+      st.calendarMeta = { location: DEFAULT_CAL_META.location, timeZone: st.timeZone || DEFAULT_CAL_META.timeZone, source: DEFAULT_CAL_META.source };
+    }
     if (!st.audioSpeeds || typeof st.audioSpeeds !== 'object') st.audioSpeeds = {};
+    if (!st.audioLinks || typeof st.audioLinks !== 'object') st.audioLinks = {};
     if (!st.mentors || typeof st.mentors !== 'object') st.mentors = { anjanaPhone: '', rajPhone: '' };
     def(st.mentors, 'anjanaPhone', ''); def(st.mentors, 'rajPhone', '');
     if (!Array.isArray(st.recentListening)) st.recentListening = [];
@@ -972,59 +1473,70 @@ var SL = (function () {
     if (!st.plans) st.plans = defaultPlans();
     if (!st.dayTypes) st.dayTypes = {};
     def(s, 'history', {}); def(s, 'bookmark', '');
-    if (!Array.isArray(s.paceLog)) s.paceLog = [];
     if (s.lastExport === undefined) s.lastExport = null;
     if (s.backupSnooze === undefined) s.backupSnooze = null;
-    if (s.today) { if (!Array.isArray(s.today.rounds)) s.today.rounds = []; if (s.today.curStart === undefined) s.today.curStart = null; if (!s.today.altar || typeof s.today.altar !== 'object') s.today.altar = {}; if (typeof s.today.note !== 'string') s.today.note = ''; if (typeof s.today.bm !== 'string') s.today.bm = ''; if (!s.today.meals || typeof s.today.meals !== 'object') s.today.meals = {}; if (typeof s.today.sankalpa !== 'string') s.today.sankalpa = ''; if (typeof s.today.override !== 'boolean') s.today.override = false; if (typeof s.today.fastBroken !== 'boolean') s.today.fastBroken = false; }
+    if (s.today) {
+      delete s.today.curStart;
+      delete s.today.rounds;
+      if (!Array.isArray(s.today.roundIds)) s.today.roundIds = [];
+      if (typeof s.today.holyExtra !== 'number') s.today.holyExtra = 0;
+      if (typeof s.today.recoveryRounds !== 'number') s.today.recoveryRounds = 0;
+      if (!s.today.altar || typeof s.today.altar !== 'object') s.today.altar = {};
+      if (!s.today.activityStates || typeof s.today.activityStates !== 'object') s.today.activityStates = {};
+      if (typeof s.today.note !== 'string') s.today.note = '';
+      if (typeof s.today.bm !== 'string') s.today.bm = '';
+      if (typeof s.today.wakeConfirmed !== 'boolean') s.today.wakeConfirmed = !!s.today.bm;
+      if (typeof s.today.firstActivityAt !== 'string') s.today.firstActivityAt = '';
+      if (typeof s.today.firstJapaAt !== 'string') s.today.firstJapaAt = '';
+      if (typeof s.today.firstSevaAt !== 'string') s.today.firstSevaAt = '';
+      if (typeof s.today.firstStudyAt !== 'string') s.today.firstStudyAt = '';
+      if (!s.today.meals || typeof s.today.meals !== 'object') s.today.meals = {};
+      if (typeof s.today.sankalpa !== 'string') s.today.sankalpa = '';
+      if (typeof s.today.override !== 'boolean') s.today.override = false;
+      if (typeof s.today.fastBroken !== 'boolean') s.today.fastBroken = false;
+      if (typeof s.today.planLocked !== 'boolean') s.today.planLocked = false;
+      if (typeof s.today.planDismissed !== 'boolean') s.today.planDismissed = false;
+      if (!Array.isArray(s.today.listen)) s.today.listen = [];
+    }
     applyKartikBackfill(s);
     applyKartikBackfillV2(s);
     applySickBackfill(s);
     syncTodayCarry(s);
-    if (!s.version || s.version < 8) s.version = 8;
+    if (!s.version || s.version < 9) s.version = 9;
     return s;
   }
-  // ---- v2: round timing ----
-  // Call on every bead tap. Mutates day and log. Returns {completed, dur} (dur ms or null).
-  function tapBead(day, now, log) {
-    if (day.counter % BEADS === 0) day.curStart = now; // first bead of a new round
-    else if (day.curStart == null) day.curStart = { partial: now }; // round began before timing existed
-    day.counter++;
-    if (day.counter % BEADS !== 0) return { completed: false, dur: null };
-    var st = day.curStart, dur = (typeof st === 'number') ? now - st : null;
-    day.rounds.push({ s: typeof st === 'number' ? st : null, e: now });
-    if (dur != null && log) { log.push({ e: now, d: dur }); while (log.length > 40) log.shift(); }
-    day.curStart = null;
-    return { completed: true, dur: dur };
+  // ---- Idempotent bead counting (ZERO timers, ZERO pace measurements) ----
+  function tapBead(day) {
+    day.counter = Math.max(0, (day.counter || 0)) + 1;
+    if (!Array.isArray(day.roundIds)) day.roundIds = [];
+    if (day.counter % BEADS !== 0) return { completed: false, roundId: null };
+    var rid = makeRoundId(day.date, roundsFromCounter(day.counter));
+    day.roundIds.push(rid);
+    return { completed: true, roundId: rid };
   }
-  function undoBead(day, log) {
-    if (day.counter <= 0) return;
-    if (day.counter % BEADS === 0) { // undoing the bead that completed a round
-      var r = day.rounds.pop();
-      if (r && log && log.length && log[log.length - 1].e === r.e) log.pop();
-      day.curStart = r && r.s ? r.s : { partial: Date.now() };
+  function undoBead(day) {
+    if (!day || (day.counter || 0) <= 0) return { undoneRound: false };
+    var wasBoundary = (day.counter % BEADS === 0);
+    if (wasBoundary && Array.isArray(day.roundIds) && day.roundIds.length) {
+      day.roundIds.pop();
     }
     day.counter--;
-    if (day.counter % BEADS === 0) day.curStart = null;
+    return { undoneRound: wasBoundary };
   }
-  var BREAK = 30 * MIN, FALLBACK = 10 * MIN;
-  function paceStats(log) {
-    var v = (log || []).map(function (x) { return x.d; }).filter(function (d) { return d >= MIN && d <= BREAK; }).slice(-10);
-    if (!v.length) return { n: 0, avg: null };
-    return { n: v.length, avg: v.reduce(function (a, b) { return a + b; }, 0) / v.length };
+  function undoCompletedRound(day) {
+    if (!day) return false;
+    var cr = roundsFromCounter(day.counter || 0);
+    if (cr > 0) {
+      day.counter = Math.max(0, day.counter - BEADS);
+      if (Array.isArray(day.roundIds) && day.roundIds.length) day.roundIds.pop();
+      return true;
+    }
+    if ((day.morning || 0) > 0) {
+      day.morning--;
+      return true;
+    }
+    return false;
   }
-  function paceMs(setting, stats) {
-    if (setting && setting !== 'adaptive' && +setting > 0) return +setting * MIN;
-    return stats && stats.n >= 3 ? stats.avg : FALLBACK;
-  }
-  function norm(stats) { return stats && stats.n >= 3 ? stats.avg : FALLBACK; }
-  function slowDown(lastDur, stats) { var n = norm(stats); return lastDur != null && lastDur >= MIN && lastDur < 0.7 * n && lastDur < 6 * MIN; }
-  function curElapsed(day, now) { return typeof day.curStart === 'number' ? now - day.curStart : null; }
-  function eta(left, pace, elapsed, now) {
-    if (left <= 0) return null;
-    var e = Math.min(Math.max(elapsed || 0, 0), pace);
-    return now + left * pace - e;
-  }
-  function fmtDur(ms) { if (ms == null) return '–'; var s = Math.round(ms / 1000), m = Math.floor(s / 60); return m + ':' + pad(s % 60); }
   // ---- v2: holy day modes ----
   function holyToday(list, key) {
     var r = { fast: null, breakfast: null, festivals: [] };
@@ -1414,7 +1926,7 @@ var SL = (function () {
     });
   }
 
-  return { BEADS: BEADS, dateKey: dateKey, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, dayType: dayType, toMin: toMin, fmt12: fmt12, blockStatus: blockStatus, nextHoly: nextHoly, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, paceStats: paceStats, paceMs: paceMs, norm: norm, slowDown: slowDown, curElapsed: curElapsed, eta: eta, fmtDur: fmtDur, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mealCount: mealCount, allDays: allDays, trends: trends, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, carryInfo: carryInfo, isSick: isSick, setSick: setSick, applySickBackfill: applySickBackfill, listenList: listenList, addListen: addListen, removeListen: removeListen, listenMinutes: listenMinutes, fmtMinutes: fmtMinutes, monthMarkdown: monthMarkdown, cleanPhone: cleanPhone, waUrl: waUrl, waDailyMessage: waDailyMessage, waWeeklyMessage: waWeeklyMessage, waQuestionsMessage: waQuestionsMessage, journalEntries: journalEntries, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
+  return { BEADS: BEADS, DEFAULT_TZ: DEFAULT_TZ, DEFAULT_CAL_META: DEFAULT_CAL_META, DAY_TYPES: DAY_TYPES, ACTIVITY_STATES: ACTIVITY_STATES, dateKey: dateKey, timeNowParts: timeNowParts, addDays: addDays, daysBetween: daysBetween, weekday: weekday, roundsFromCounter: roundsFromCounter, beadsInRound: beadsInRound, totalRounds: totalRounds, computeCarry: computeCarry, makeRoundId: makeRoundId, newDay: newDay, blankState: blankState, rollover: rollover, isComplete: isComplete, streak: streak, defaultPlans: defaultPlans, inferBlockRounds: inferBlockRounds, dayType: dayType, templateKeyFor: templateKeyFor, toMin: toMin, fmt12: fmt12, buildAdaptivePlan: buildAdaptivePlan, blockStatus: blockStatus, nextHoly: nextHoly, calendarStatus: calendarStatus, holyRecommendedPrayer: holyRecommendedPrayer, dashboardContext: dashboardContext, noteFirstActivity: noteFirstActivity, getActivityState: getActivityState, setActivityState: setActivityState, buildTomorrowPreview: buildTomorrowPreview, mergeDailyLog: mergeDailyLog, seedHistory: seedHistory, validImport: validImport, migrate: migrate, tapBead: tapBead, undoBead: undoBead, undoCompletedRound: undoCompletedRound, computeRecoverySuggestion: computeRecoverySuggestion, applyTargetBreakdown: applyTargetBreakdown, acceptRecovery: acceptRecovery, pauseRecovery: pauseRecovery, dismissRecovery: dismissRecovery, holyToday: holyToday, verseIndex: verseIndex, vedabaseUrl: vedabaseUrl, backupDue: backupDue, nextDateOfType: nextDateOfType, gcalLink: gcalLink, buildICS: buildICS, upcomingBlocks: upcomingBlocks, DEFAULT_ALTAR: DEFAULT_ALTAR, mealCount: mealCount, allDays: allDays, trends: trends, mdLine: mdLine, dailySummary: dailySummary, themeFor: themeFor, gitaUrl: gitaUrl, parseBm: parseBm, stats: stats, heat: heat, niceKey: niceKey, kartikBackfill: kartikBackfill, applyKartikBackfill: applyKartikBackfill, applyKartikBackfillV2: applyKartikBackfillV2, expectedTarget: expectedTarget, syncTodayCarry: syncTodayCarry, recordDay: recordDay, sumRounds: sumRounds, carryInfo: carryInfo, isSick: isSick, setSick: setSick, applySickBackfill: applySickBackfill, listenList: listenList, addListen: addListen, removeListen: removeListen, listenMinutes: listenMinutes, fmtMinutes: fmtMinutes, monthMarkdown: monthMarkdown, cleanPhone: cleanPhone, waUrl: waUrl, waDailyMessage: waDailyMessage, waWeeklyMessage: waWeeklyMessage, waQuestionsMessage: waQuestionsMessage, journalEntries: journalEntries, PRAYER_CARDS: PRAYER_CARDS, AUDIO_SPEEDS: AUDIO_SPEEDS, fmtBytes: fmtBytes, isAudioFile: isAudioFile, fmtClock: fmtClock };
 })();
 if (typeof module !== 'undefined') module.exports = SL;
 
@@ -1427,29 +1939,95 @@ const GITA_VERSES = [[2,7],[2,12],[2,13],[2,14],[2,20],[2,22],[2,23],[2,27],[2,4
 'use strict';
 var $=function(id){return document.getElementById(id)};
 var Cloud=window.SadhanaCloud||null;
+var LOCAL_CP_KEY='sj_local_checkpoint_v1';
 var S, activeView='japa', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
 var selectedHistDate=null, guideFilterMode='all', qFilterMode='all', journalQuery='', auHaveIds={}, activeAudio=null;
 var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, syncState='out', seededUid=null, beadFlushTimer=null;
+var pendingSwWorker=null, lastAppliedCtx=null, guestDirty=false, localDirtyAt=0;
 var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var MONTHS_L=['January','February','March','April','May','June','July','August','September','October','November','December'];
 var WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-var TYPES={weekday:'Weekday',late:'Late morning',weekend:'Weekend / day off'};
+var TYPES={weekday:'Weekday',late:'Late morning',weekend:'Weekend / day off',sick:'Sick / rest',travel:'Travel',festival:'Festival / holy day',custom:'Custom',regular:'Regular'};
 var MALA_CIRC=653.45;
 var REDUCED_MOTION=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function todayKey(){return SL.dateKey(new Date())}
+function activeTz(){return (S&&S.settings&&S.settings.timeZone)||SL.DEFAULT_TZ}
+function todayKey(){return SL.dateKey(new Date(),activeTz())}
+function nowParts(){return SL.timeNowParts(new Date(),activeTz())}
 function nice(k){var p=k.split('-');return WD[SL.weekday(k)]+' '+MONTHS[+p[1]-1]+' '+(+p[2])}
-function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){t.classList.remove('on')},2600)}
+function isChantingActive(){
+  if(document.body.classList.contains('zen'))return true;
+  if(activeView==='japa'&&S&&S.today&&SL.beadsInRound(S.today.counter)>0&&(Date.now()-lastTapMs)<300000)return true;
+  return false;
+}
+function toast(m,opts){
+  if(opts&&opts.nonEssential&&isChantingActive())return;
+  var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(function(){t.classList.remove('on')},2600);
+}
+function flushPendingSwPrompt(){
+  if(!pendingSwWorker||isChantingActive())return;
+  var bar=$('updBar');if(!bar)return;
+  var w=pendingSwWorker;
+  bar.classList.remove('hide');
+  bar.onclick=function(){bar.textContent='Updating…';window.__sjSwAsked=true;w.postMessage('skipWaiting')};
+}
+
+/* ---------- Minimal Local Checkpoint (< 2 KB) for Instant Bead & Guest Safety ---------- */
+function saveLocalCheckpoint(){
+  try{
+    localDirtyAt=Date.now();
+    if(S&&S.today)S.today._dirtyAt=localDirtyAt;
+    var cp={
+      v:1,
+      dirtyAt:localDirtyAt,
+      uid:(Cloud&&Cloud.currentUser)?Cloud.currentUser.uid:'guest',
+      today:S?S.today:null,
+      handMode:(S&&S.settings)?S.settings.handMode:'right',
+      theme:(S&&S.settings)?S.settings.theme:'auto',
+      timeZone:activeTz()
+    };
+    localStorage.setItem(LOCAL_CP_KEY,JSON.stringify(cp));
+    if(!(Cloud&&Cloud.currentUser))guestDirty=true;
+  }catch(e){}
+}
+function readLocalCheckpoint(){
+  try{
+    var raw=localStorage.getItem(LOCAL_CP_KEY);
+    if(!raw)return null;
+    var cp=JSON.parse(raw);
+    return (cp&&cp.today&&cp.today.date)?cp:null;
+  }catch(e){return null}
+}
+function clearLocalCheckpoint(){
+  try{localStorage.removeItem(LOCAL_CP_KEY)}catch(e){}
+  guestDirty=false;localDirtyAt=0;
+}
+function localCheckpointBytes(){
+  try{var raw=localStorage.getItem(LOCAL_CP_KEY);return raw?raw.length:0}catch(e){return 0}
+}
 
 /* ---------- Cloud Sync & State Hydration ---------- */
 function initState(){
-  S=SL.blankState(todayKey());
+  S=SL.blankState(SL.dateKey(new Date(),SL.DEFAULT_TZ));
   S.history=SL.seedHistory();
   SL.migrate(S);
   if(!S.holy)S.holy=BUNDLED_HOLY.slice();
   if(!S.settings.plans)S.settings.plans=SL.defaultPlans();
   if(!S.settings.dayTypes)S.settings.dayTypes={};
+  var cp=readLocalCheckpoint();
+  if(cp){
+    if(cp.timeZone)S.settings.timeZone=cp.timeZone;
+    if(cp.handMode)S.settings.handMode=cp.handMode;
+    if(cp.theme)S.settings.theme=cp.theme;
+    var tk=todayKey();
+    if(cp.today&&cp.today.date===tk){
+      S.today=Object.assign(SL.newDay(tk,S.settings.baseTarget,0),cp.today);
+      S.today._dirtyAt=cp.dirtyAt||Date.now();
+      localDirtyAt=cp.dirtyAt||0;
+      if(cp.uid==='guest'&&(S.today.counter>0||S.today.morning>0||S.today.note||S.today.sankalpa||(S.today.listen&&S.today.listen.length)))guestDirty=true;
+    }
+  }
 }
 function setSyncUi(state,label){
   syncState=state;
@@ -1460,7 +2038,7 @@ function setSyncUi(state,label){
   if(st){
     st.textContent=u
       ?('Signed in as '+(u.email||u.displayName||'Google Account')+(state==='off'?' · offline, changes will sync automatically':' · synced across devices'))
-      :'Sign in with Google to save and sync your sadhana across devices.';
+      :'Using local guest checkpoint (< 2 KB). Sign in with Google anytime to sync across devices.';
   }
   if(btn){btn.classList.toggle('hide',!!u)}
   if(out){out.classList.toggle('hide',!u)}
@@ -1479,8 +2057,8 @@ function handleCloudErr(err){
     return;
   }
   var msg=err&&err.message?err.message:'Sync error';
-  if(msg.indexOf('Missing or insufficient permissions')>=0)toast('Please sign in with Google to save');
-  else toast('Could not sync right now');
+  if(msg.indexOf('Missing or insufficient permissions')>=0)toast('Please sign in with Google to sync');
+  else toast('Saved locally · will sync when reconnected',{nonEssential:true});
 }
 function ensureAuth(){
   if(!Cloud)return Promise.resolve(null);
@@ -1502,6 +2080,17 @@ function ensureAuth(){
 }
 function profilePayload(){
   var st=S.settings;
+  var prefs={
+    handMode:st.handMode||'right',
+    timeZone:st.timeZone||SL.DEFAULT_TZ,
+    calendarMeta:st.calendarMeta||SL.DEFAULT_CAL_META,
+    recoveryMode:st.recoveryMode||'spread',
+    recoveryMaxPerDay:st.recoveryMaxPerDay||2,
+    recoveryPlan:st.recoveryPlan||null,
+    ekadashiExtraRounds:st.ekadashiExtraRounds||0,
+    dashboardOverride:st.dashboardOverride||'auto',
+    audioLinks:st.audioLinks||{}
+  };
   return {
     baseTarget:st.baseTarget,theme:st.theme,showPhonetics:st.showPhonetics!==false,tapGuard:!!st.tapGuard,
     vibBead:!!st.vibBead,vibRound:!!st.vibRound,wakeLock:!!st.wakeLock,chimeRound:!!st.chimeRound,
@@ -1511,56 +2100,87 @@ function profilePayload(){
     dayTypesJson:JSON.stringify(st.dayTypes||{}),
     holyJson:JSON.stringify(S.holy||BUNDLED_HOLY),
     audioSpeedsJson:JSON.stringify(st.audioSpeeds||{}),
+    prefsJson:JSON.stringify(prefs),
     mentors:{anjanaPhone:(st.mentors&&st.mentors.anjanaPhone)||'',rajPhone:(st.mentors&&st.mentors.rajPhone)||''},
     recentListening:st.recentListening||[],
     lastExport:S.lastExport||'',backupSnooze:S.backupSnooze||''
   };
+}
+function dayMetaFor(obj){
+  return JSON.stringify({
+    dayType:obj.dayType||null,
+    holyExtra:obj.holyExtra||0,
+    recoveryRounds:obj.recoveryRounds||0,
+    roundIds:Array.isArray(obj.roundIds)?obj.roundIds.slice(-128):[],
+    firstActivityAt:obj.firstActivityAt||'',
+    firstJapaAt:obj.firstJapaAt||'',
+    firstSevaAt:obj.firstSevaAt||'',
+    firstStudyAt:obj.firstStudyAt||'',
+    wakeConfirmed:!!obj.wakeConfirmed,
+    activityStates:obj.activityStates||{},
+    planLocked:!!obj.planLocked,
+    acceptedPlan:obj.acceptedPlan||null,
+    planDismissed:!!obj.planDismissed
+  });
 }
 function dayPayload(k){
   if(k===S.today.date){
     var t=S.today,items=S.settings.altarItems||[];
     return {
       morning:t.morning||0,counter:t.counter||0,rounds:SL.totalRounds(t),carry:t.carry||0,target:t.target||S.settings.baseTarget,
-      override:!!t.override,sick:!!t.sick,fastBroken:!!t.fastBroken,gita:!!t.gita,bm:t.bm||'',note:t.note||'',sankalpa:t.sankalpa||'',
+      override:!!t.override,sick:!!(t.sick||t.dayType==='sick'),fastBroken:!!t.fastBroken,gita:!!t.gita,bm:t.bm||'',note:t.note||'',sankalpa:t.sankalpa||'',
       meals:{b:!!(t.meals&&t.meals.b),l:!!(t.meals&&t.meals.l),d:!!(t.meals&&t.meals.d)},
       altar:items.filter(function(it){return t.altar&&t.altar[it]}),
-      listen:Array.isArray(t.listen)?t.listen:[]
+      listen:Array.isArray(t.listen)?t.listen:[],
+      metaJson:dayMetaFor(t)
     };
   }
   var r=S.history[k]||{};
   return {
     morning:r.morning||0,counter:r.counter||0,rounds:r.rounds||0,carry:r.carry||0,target:r.target||S.settings.baseTarget,
-    override:!!r.override,sick:!!r.sick,fastBroken:!!r.fastBroken,gita:!!r.gita,bm:r.bm||'',note:r.note||'',sankalpa:r.sankalpa||'',
+    override:!!r.override,sick:!!(r.sick||r.dayType==='sick'),fastBroken:!!r.fastBroken,gita:!!r.gita,bm:r.bm||'',note:r.note||'',sankalpa:r.sankalpa||'',
     meals:{b:!!(r.meals&&r.meals.b),l:!!(r.meals&&r.meals.l),d:!!(r.meals&&r.meals.d)},
     altar:(r.altar&&Array.isArray(r.altar.items))?r.altar.items:(Array.isArray(r.altar)?r.altar:[]),
-    listen:Array.isArray(r.listen)?r.listen:[]
+    listen:Array.isArray(r.listen)?r.listen:[],
+    metaJson:dayMetaFor(r)
   };
 }
-function persistProfile(){
-  return ensureAuth().then(function(u){
-    if(!u)return false;
-    setSyncUi('busy');
-    return Cloud.saveProfile(profilePayload()).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
-  });
+function persistProfile(opts){
+  saveLocalCheckpoint();
+  if(!(Cloud&&Cloud.currentUser)){
+    if(opts&&opts.requireAuth)return ensureAuth().then(function(u){return u?persistProfile():false});
+    return Promise.resolve(false);
+  }
+  setSyncUi('busy');
+  return Cloud.saveProfile(profilePayload(),{silent:true}).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
-function persistDay(k){
-  return ensureAuth().then(function(u){
-    if(!u)return false;
-    setSyncUi('busy');
-    return Cloud.saveDailyLog(k,dayPayload(k)).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
-  });
+function persistDay(k,opts){
+  if(k===S.today.date)saveLocalCheckpoint();
+  // Never interrupt chanting or force login on normal edits — sync silently when signed in!
+  if(!(Cloud&&Cloud.currentUser)){
+    if(opts&&opts.requireAuth)return ensureAuth().then(function(u){return u?persistDay(k):false});
+    return Promise.resolve(false);
+  }
+  setSyncUi('busy');
+  return Cloud.saveDailyLog(k,dayPayload(k),{silent:true}).then(function(){
+    if(k===S.today.date){localDirtyAt=0;if(S.today)S.today._dirtyAt=0}
+    setSyncUi(navigator.onLine?'ok':'off');
+    return true;
+  }).catch(function(e){handleCloudErr(e);return false});
 }
-function persistTodayDebounced(immediate){
+// Light-storage + minimal-write sync: beads ALWAYS save locally immediately (< 2 KB),
+// and sync to Firestore ONLY on completed rounds, explicit edits, tab hide, or after 45s of pause!
+function persistTodayCheckpoint(immediate){
+  saveLocalCheckpoint();
   clearTimeout(beadFlushTimer);
+  if(!(Cloud&&Cloud.currentUser))return;
   if(immediate){persistDay(S.today.date);return}
-  beadFlushTimer=setTimeout(function(){persistDay(S.today.date)},220);
+  beadFlushTimer=setTimeout(function(){persistDay(S.today.date)},45000);
 }
 function removeDayCloud(k){
-  return ensureAuth().then(function(u){
-    if(!u)return false;
-    setSyncUi('busy');
-    return Cloud.deleteDailyLog(k).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
-  });
+  if(!(Cloud&&Cloud.currentUser))return Promise.resolve(false);
+  setSyncUi('busy');
+  return Cloud.deleteDailyLog(k).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
 function persistQuestion(q){
   return ensureAuth().then(function(u){
@@ -1601,45 +2221,93 @@ function applyCloudProfile(data){
   try{if(data.dayTypesJson)st.dayTypes=JSON.parse(data.dayTypesJson)}catch(e){}
   try{if(data.holyJson){var h=JSON.parse(data.holyJson);if(Array.isArray(h)&&h.length)S.holy=h}}catch(e){}
   try{if(data.audioSpeedsJson)st.audioSpeeds=JSON.parse(data.audioSpeedsJson)}catch(e){}
+  try{
+    if(data.prefsJson){
+      var pf=JSON.parse(data.prefsJson);
+      if(pf.handMode)st.handMode=pf.handMode;
+      if(pf.timeZone)st.timeZone=pf.timeZone;
+      if(pf.calendarMeta)st.calendarMeta=pf.calendarMeta;
+      if(pf.recoveryMode)st.recoveryMode=pf.recoveryMode;
+      if(typeof pf.recoveryMaxPerDay==='number')st.recoveryMaxPerDay=pf.recoveryMaxPerDay;
+      if(pf.recoveryPlan!==undefined)st.recoveryPlan=pf.recoveryPlan;
+      if(typeof pf.ekadashiExtraRounds==='number')st.ekadashiExtraRounds=pf.ekadashiExtraRounds;
+      if(pf.dashboardOverride)st.dashboardOverride=pf.dashboardOverride;
+      if(pf.audioLinks&&typeof pf.audioLinks==='object')st.audioLinks=pf.audioLinks;
+    }
+  }catch(e){}
   SL.syncTodayCarry(S);
 }
+function parseMetaJson(str){
+  try{return str?JSON.parse(str):{}}catch(e){return {}}
+}
 function applyCloudLogs(logs){
-  var tk=todayKey(),hist={};
+  var tk=todayKey(),hist={},remoteToday=null;
   Object.keys(logs||{}).forEach(function(k){
-    var d=logs[k];
+    var d=logs[k],meta=parseMetaJson(d.metaJson);
     if(k===tk){
       var altarMap={};(Array.isArray(d.altar)?d.altar:[]).forEach(function(it){altarMap[it]=true});
-      S.today=Object.assign(SL.newDay(tk,S.settings.baseTarget,d.carry||0),{
+      remoteToday=Object.assign(SL.newDay(tk,S.settings.baseTarget,d.carry||0),{
         date:tk,morning:d.morning||0,counter:d.counter||0,carry:d.carry||0,target:d.target||S.settings.baseTarget,
         override:!!d.override,sick:!!d.sick,fastBroken:!!d.fastBroken,gita:!!d.gita,bm:d.bm||'',note:d.note||'',
-        sankalpa:d.sankalpa||'',meals:d.meals||{},altar:altarMap,listen:Array.isArray(d.listen)?d.listen:[]
+        sankalpa:d.sankalpa||'',meals:d.meals||{},altar:altarMap,listen:Array.isArray(d.listen)?d.listen:[],
+        updatedAt:d.updatedAt||0,
+        dayType:meta.dayType||null,holyExtra:meta.holyExtra||0,recoveryRounds:meta.recoveryRounds||0,
+        roundIds:Array.isArray(meta.roundIds)?meta.roundIds:[],
+        firstActivityAt:meta.firstActivityAt||'',firstJapaAt:meta.firstJapaAt||'',
+        firstSevaAt:meta.firstSevaAt||'',firstStudyAt:meta.firstStudyAt||'',
+        wakeConfirmed:!!meta.wakeConfirmed,activityStates:meta.activityStates||{},
+        planLocked:!!meta.planLocked,acceptedPlan:meta.acceptedPlan||null,planDismissed:!!meta.planDismissed
       });
     } else {
       hist[k]={
         rounds:d.rounds||0,target:d.target||S.settings.baseTarget,morning:d.morning||0,counter:d.counter||0,
         carry:d.carry||0,override:!!d.override,sick:!!d.sick,fastBroken:!!d.fastBroken,gita:!!d.gita,
         bm:d.bm||'',note:d.note||'',sankalpa:d.sankalpa||'',meals:d.meals||{},
+        dayType:meta.dayType||null,holyExtra:meta.holyExtra||0,recoveryRounds:meta.recoveryRounds||0,
+        roundIds:Array.isArray(meta.roundIds)?meta.roundIds:[],
+        firstActivityAt:meta.firstActivityAt||'',firstJapaAt:meta.firstJapaAt||'',
+        firstSevaAt:meta.firstSevaAt||'',firstStudyAt:meta.firstStudyAt||'',
+        wakeConfirmed:!!meta.wakeConfirmed,activityStates:meta.activityStates||{},
         altar:{done:(d.altar||[]).length,of:(S.settings.altarItems||[]).length,items:Array.isArray(d.altar)?d.altar:[]},
         listen:Array.isArray(d.listen)?d.listen:[]
       };
     }
   });
   S.history=hist;
-  if(!logs||!logs[tk]){
+  if(remoteToday){
+    // Conflict-safe merge: preserve unsynced local beads/guest edits instead of blindly clobbering
+    if(localDirtyAt>0&&S.today&&S.today.date===tk){
+      S.today=SL.mergeDailyLog(S.today,remoteToday);
+      if(guestDirty){
+        guestDirty=false;
+        persistDay(tk);
+        toast('Merged your local practice with cloud sync 🙏',{nonEssential:true});
+      }
+    } else {
+      S.today=remoteToday;
+    }
+  } else if(!(localDirtyAt>0&&S.today&&S.today.date===tk)){
     S.today=SL.newDay(tk,S.settings.baseTarget,0);
+  } else if(guestDirty){
+    guestDirty=false;
+    persistDay(tk);
   }
   SL.syncTodayCarry(S);
+  saveLocalCheckpoint();
 }
 function seedNewCloudAccount(uid){
   if(seededUid===uid)return;
   seededUid=uid;
+  var keepToday=(guestDirty&&S.today&&S.today.date===todayKey())?S.today:null;
   var seedState=SL.blankState(todayKey());
   seedState.history=SL.seedHistory();
   SL.migrate(seedState);
+  if(keepToday)seedState.today=keepToday;
   S=seedState;if(!S.holy)S.holy=BUNDLED_HOLY.slice();
-  var tasks=[Cloud.saveProfile(profilePayload())];
-  Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k)))});
-  Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();toast('Your sadhana account is ready 🙏')}).catch(handleCloudErr);
+  var tasks=[Cloud.saveProfile(profilePayload(),{silent:true})];
+  if(keepToday)tasks.push(Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date),{silent:true}));
+  Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k),{silent:true}))});
+  Promise.all(tasks).then(function(){guestDirty=false;setSyncUi('ok');renderAll();toast('Your sadhana account is ready 🙏')}).catch(handleCloudErr);
 }
 function attachCloud(){
   if(!Cloud)return;
@@ -1680,7 +2348,7 @@ function attachCloud(){
       onError:function(err){handleCloudErr(err)}
     });
   });
-  window.addEventListener('online',function(){if(Cloud.currentUser)setSyncUi('ok')});
+  window.addEventListener('online',function(){if(Cloud.currentUser){setSyncUi('ok');if(localDirtyAt>0)persistDay(S.today.date)}});
   window.addEventListener('offline',function(){if(Cloud.currentUser)setSyncUi('off')});
 }
 
@@ -1689,8 +2357,9 @@ function checkDay(){
   if(SL.rollover(S,tk)){
     SL.syncTodayCarry(S);
     var h=S.history[prev];
-    if(Cloud&&Cloud.currentUser){persistDay(prev);persistDay(tk)}
-    toast('New day 🙏 '+nice(prev)+' saved: '+h.rounds+'/'+h.target);
+    saveLocalCheckpoint();
+    if(Cloud&&Cloud.currentUser){persistDay(prev);persistDay(tk);persistProfile()}
+    toast('New day 🙏 '+nice(prev)+' saved: '+h.rounds+'/'+h.target,{nonEssential:true});
     renderAll();scheduleNotifs();
   }
 }
@@ -1705,19 +2374,134 @@ function releaseWake(){if(wakeLock){wakeLock.release().catch(function(){});wakeL
 /* ---------- WhatsApp Sharing Helper ---------- */
 function openWhatsAppDialog(title,message,defaultMentor){
   var m=(S.settings&&S.settings.mentors)||{};
-  var aUrl=SL.waUrl(m.anjanaPhone,message),rUrl=SL.waUrl(m.rajPhone,message),gUrl=SL.waUrl('',message);
   var d=$('dlg'),f=$('dlgForm');
   f.innerHTML='<b>💬 '+esc(title)+'</b>'+
-    '<p class="small" style="margin:6px 0 8px">Opens WhatsApp with your message pre-filled so you can review before sending.</p>'+
-    '<textarea readonly style="min-height:140px;font-family:var(--sans);font-size:13.5px">'+esc(message)+'</textarea>'+
+    '<p class="small" style="margin:6px 0 8px">Review or edit your message below, then open WhatsApp to send when ready.</p>'+
+    '<textarea id="waDraftBox" style="min-height:140px;font-family:var(--sans);font-size:13.5px">'+esc(message)+'</textarea>'+
     '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">'+
-      '<a class="btn s'+(defaultMentor==='anjana'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(aUrl)+'">💬 Anjana'+(m.anjanaPhone?'':' (pick)')+'</a>'+
-      '<a class="btn s'+(defaultMentor==='raj'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(rUrl)+'">💬 Raj'+(m.rajPhone?'':' (pick)')+'</a>'+
-      '<a class="btn s'+(!defaultMentor||defaultMentor==='all'||defaultMentor==='both'?' p':'')+'" target="_blank" rel="noopener" href="'+esc(gUrl)+'">💬 Group / pick chat</a>'+
+      '<a id="waAnjA" class="btn s'+(defaultMentor==='anjana'?' p':'')+'" target="_blank" rel="noopener" href="#">💬 Anjana'+(m.anjanaPhone?'':' (pick)')+'</a>'+
+      '<a id="waRajA" class="btn s'+(defaultMentor==='raj'?' p':'')+'" target="_blank" rel="noopener" href="#">💬 Raj'+(m.rajPhone?'':' (pick)')+'</a>'+
+      '<a id="waGrpA" class="btn s'+(!defaultMentor||defaultMentor==='all'||defaultMentor==='both'?' p':'')+'" target="_blank" rel="noopener" href="#">💬 Group / pick chat</a>'+
     '</div>'+
     '<div class="row" style="margin-top:10px"><button class="btn s" type="button" id="waCopyBtn">Copy text</button><button class="btn s" value="cancel" formnovalidate>Close</button></div>';
   d.onclose=null;d.returnValue='';d.showModal();
-  var cb=f.querySelector('#waCopyBtn');if(cb)cb.onclick=function(){copyText(message,'Message copied')};
+  var box=f.querySelector('#waDraftBox');
+  function syncLinks(){
+    var txt=box?box.value:message;
+    f.querySelector('#waAnjA').href=SL.waUrl(m.anjanaPhone,txt);
+    f.querySelector('#waRajA').href=SL.waUrl(m.rajPhone,txt);
+    f.querySelector('#waGrpA').href=SL.waUrl('',txt);
+  }
+  syncLinks();
+  if(box)box.addEventListener('input',syncLinks);
+  var cb=f.querySelector('#waCopyBtn');if(cb)cb.onclick=function(){copyText(box?box.value:message,'Message copied')};
+}
+
+/* ---------- Context-Aware Today Dashboard, Morning Recognition, Recovery & Adaptive Plan ---------- */
+function applyHandMode(){
+  var cr=$('ctrlRow');
+  if(cr)cr.classList.toggle('left-hand',(S.settings&&S.settings.handMode)==='left');
+}
+function renderContextBar(){
+  var hr=nowParts().hour,ov=(S.settings&&S.settings.dashboardOverride)||'auto';
+  var ctx=SL.dashboardContext(hr,ov);
+  var pills=$('ctxPills');
+  if(pills){
+    pills.querySelectorAll('button[data-ctx]').forEach(function(b){
+      b.classList.toggle('on',b.dataset.ctx===ov);
+    });
+  }
+  var dt=SL.dayType(S.today.date,S.settings.dayTypes,S.holy,S.today);
+  var dtBtn=$('dayTypeBtn');
+  if(dtBtn)dtBtn.textContent='Day: '+(TYPES[dt]||dt)+' ▾';
+  // Gently expand priority cards and collapse lower-priority cards ONLY when context changes
+  if(lastAppliedCtx!==ctx){
+    lastAppliedCtx=ctx;
+    var g=$('gitaCard'),m=$('mealsCard'),a=$('altarCard'),l=$('listenCard'),tom=$('tomorrowCard');
+    if(g)g.open=(ctx==='morning'||ctx==='evening');
+    if(m)m.open=(ctx==='daytime'||ctx==='evening');
+    if(a)a.open=(ctx==='morning');
+    if(l)l.open=(ctx==='daytime'||ctx==='evening');
+    if(tom)tom.open=(ctx==='evening'||ctx==='night');
+  }
+}
+function renderMorningRecog(){
+  var el=$('morningRecog');if(!el)return;
+  var t=S.today,parts=[];
+  if(t.firstJapaAt)parts.push('First japa '+SL.fmt12(t.firstJapaAt));
+  else if(t.firstActivityAt)parts.push('First check-in '+SL.fmt12(t.firstActivityAt));
+  if(t.firstSevaAt)parts.push('Seva '+SL.fmt12(t.firstSevaAt));
+  if(t.firstStudyAt)parts.push('Study '+SL.fmt12(t.firstStudyAt));
+  var wakeTxt=t.bm?('Wake '+esc(t.bm)+(t.wakeConfirmed?' ✓':'')):'Confirm wake time';
+  if(!parts.length&&!t.bm){el.classList.add('hide');return}
+  el.innerHTML='<span>'+(parts.length?parts.join(' · '):'Morning log')+'</span><button type="button" class="btn xs" id="wakeConfirmBtn">🌅 '+wakeTxt+'</button>';
+  el.classList.remove('hide');
+  var wb=$('wakeConfirmBtn');
+  if(wb)wb.onclick=function(){
+    dialog('<b>Wake-up time ('+nice(t.date)+')</b><p class="small">Separate from your first bead tap. Leave blank if you prefer not to log it.</p>'+
+      '<label class="f"><span>Wake-up time</span><input type="text" id="wTime" placeholder="e.g. 4:30 AM" value="'+esc(t.bm||'')+'"></label>',function(f){
+      var v=f.querySelector('#wTime').value.trim();
+      t.bm=v;t.wakeConfirmed=!!v;
+      renderMorningRecog();persistDay(t.date);
+      if(v)toast('Wake time saved: '+v);
+    });
+  };
+}
+function renderRecoveryCard(){
+  var el=$('recoveryCard');if(!el)return;
+  var sug=SL.computeRecoverySuggestion(S,S.today.date);
+  if(!sug||S.today.sick||S.today.dayType==='sick'){el.classList.add('hide');return}
+  if(sug.kind==='suggested'){
+    el.innerHTML='<h4>🌿 Gentle round recovery (optional)</h4>'+
+      '<div class="small">Yesterday was '+sug.shortfall+' round'+(sug.shortfall===1?'':'s')+' shy of your base target. You can spread that gently at <b>+'+sug.maxPerDay+'/day</b> over '+sug.daysLeft+' day'+(sug.daysLeft===1?'':'s')+', or skip it altogether.</div>'+
+      '<div class="row" style="margin:8px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">'+
+        '<button type="button" class="btn xs p" id="recAccept">Accept +'+sug.maxPerDay+'/day</button>'+
+        '<button type="button" class="btn xs" id="recDismiss">Skip for now</button>'+
+      '</div>';
+    el.classList.remove('hide');
+    $('recAccept').onclick=function(){SL.acceptRecovery(S,S.today.date);renderJapa();renderPlan();persistProfile();persistDay(S.today.date);toast('Gentle recovery plan added 🙏')};
+    $('recDismiss').onclick=function(){SL.dismissRecovery(S,S.today.date);renderJapa();renderPlan();persistProfile();persistDay(S.today.date);toast('Skipped — keeping your base commitment')};
+    return;
+  }
+  el.innerHTML='<h4>🌿 Active recovery plan'+(sug.paused?' (paused)':'')+'</h4>'+
+    '<div class="small">'+sug.remaining+' recovery round'+(sug.remaining===1?'':'s')+' remaining · '+(sug.paused?'Paused today':'+'+sug.todayRounds+' suggested today (~'+sug.daysLeft+'d)')+'. Optional and adjustable anytime.</div>'+
+    '<div class="row" style="margin:8px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">'+
+      '<button type="button" class="btn xs" id="recPause">'+(sug.paused?'Resume':'Pause today')+'</button>'+
+      '<button type="button" class="btn xs" id="recDismiss">End plan</button>'+
+    '</div>';
+  el.classList.remove('hide');
+  $('recPause').onclick=function(){SL.pauseRecovery(S);renderJapa();renderPlan();persistProfile();persistDay(S.today.date)};
+  $('recDismiss').onclick=function(){SL.dismissRecovery(S,S.today.date);renderJapa();renderPlan();persistProfile();persistDay(S.today.date);toast('Recovery plan cleared')};
+}
+function renderAdaptiveCard(){
+  var el=$('adaptiveCard');if(!el)return;
+  var t=S.today,cp=curPlan();
+  if(t.planLocked||t.planDismissed||t.acceptedPlan||cp.type==='sick'){el.classList.add('hide');return}
+  var ad=SL.buildAdaptivePlan(cp.basePlan,{nowMin:nowMin(),completedRounds:SL.totalRounds(t),targetRounds:t.target,dayType:cp.type,locked:false});
+  if(!ad.changed){el.classList.add('hide');return}
+  el.innerHTML='<h4>🧭 Suggested schedule adjustment</h4>'+
+    '<div class="small">'+esc(ad.summary)+' Fixed blocks stay protected; your regular template is untouched.</div>'+
+    '<div class="row" style="margin:8px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">'+
+      '<button type="button" class="btn xs p" id="adAccept">Use for today</button>'+
+      '<button type="button" class="btn xs" id="adDismiss">Keep original</button>'+
+    '</div>';
+  el.classList.remove('hide');
+  $('adAccept').onclick=function(){t.acceptedPlan=ad.blocks;renderJapa();renderPlan();persistDay(t.date);toast('Adjusted today’s plan 🙏')};
+  $('adDismiss').onclick=function(){t.planDismissed=true;renderJapa();renderPlan();persistDay(t.date)};
+}
+function renderTomorrowCard(){
+  var body=$('tomorrowBody'),tag=$('tomorrowTag');if(!body)return;
+  var tp=SL.buildTomorrowPreview(S,S.today.date,S.holy);
+  if(tag)tag.textContent=nice(tp.date)+' · '+tp.plannedTotal+' rounds';
+  var lines=['<div><b>'+nice(tp.date)+'</b> · '+(TYPES[tp.dayType]||tp.dayType)+(tp.wakeTime?' · Wake '+SL.fmt12(tp.wakeTime):'')+'</div>'];
+  var brk=['Base '+tp.baseTarget];
+  if(tp.holyExtra>0)brk.push('+'+tp.holyExtra+' Ekadashi');
+  if(tp.recoveryRounds>0)brk.push('+'+tp.recoveryRounds+' gentle recovery');
+  lines.push('<div class="small" style="margin-top:4px">Planned rounds: <b>'+tp.plannedTotal+'</b> ('+brk.join(' ')+')</div>');
+  if(tp.holy&&tp.holy.fast)lines.push('<div class="small" style="margin-top:4px">🪔 Ekadashi tomorrow: <b>'+esc(tp.holy.fast.name)+'</b></div>');
+  if(tp.holy&&tp.holy.breakfast)lines.push('<div class="small" style="margin-top:4px">🌅 Break fast tomorrow: '+(tp.holy.breakfast.bfStart?SL.fmt12(tp.holy.breakfast.bfStart)+(tp.holy.breakfast.bfEnd?' – '+SL.fmt12(tp.holy.breakfast.bfEnd):''):'after sunrise')+'</div>');
+  if(tp.holy&&tp.holy.festivals&&tp.holy.festivals.length)lines.push('<div class="small" style="margin-top:4px">🌸 '+tp.holy.festivals.map(function(x){return esc(x.name)}).join(', ')+'</div>');
+  body.innerHTML=lines.join('');
 }
 
 /* ---------- Japa ---------- */
@@ -1739,18 +2523,30 @@ function renderJapa(){
   $('undo').disabled=t.counter<=0;
   $('zenUndo').disabled=t.counter<=0;
   $('mMinus').disabled=t.morning<=0;
+  var urb=$('undoRoundBtn');if(urb)urb.disabled=(cr===0&&t.morning===0);
   $('zenInfo').textContent=tot+' / '+tg+' rounds · '+beads+'/108';
+  applyHandMode();
 
-  var mk=t.override?0:tg-base, mkEl=$('makeup');
+  var mkEl=$('makeup');
+  var parts=[];
+  if(!t.override){
+    if(t.holyExtra>0)parts.push('+'+t.holyExtra+' Ekadashi');
+    if(t.recoveryRounds>0)parts.push('+'+t.recoveryRounds+' gentle recovery');
+  }
   if(tot>=tg&&tg>0){mkEl.textContent='All '+tg+' rounds complete today. Hare Krishna 🙏';mkEl.classList.add('done');mkEl.classList.remove('hide')}
-  else if(mk>0){mkEl.textContent='Includes +'+mk+' makeup from yesterday. Gently, no rush.';mkEl.classList.remove('done');mkEl.classList.remove('hide')}
+  else if(parts.length){mkEl.textContent='Base '+base+' · includes '+parts.join(' and ')+'. Gently, no rush.';mkEl.classList.remove('done');mkEl.classList.remove('hide')}
   else {mkEl.classList.remove('done');mkEl.classList.add('hide')}
 
-  $('gitaChk').checked=!!t.gita;
+  var gState=SL.getActivityState(t,'gita');
+  $('gitaChk').checked=(gState==='completed');
+  var gTag=$('gitaStateTag'),gCyc=$('gitaStateCycle');
+  var stateLabels={not_recorded:'Not recorded',completed:'Completed ✓',not_completed:'Not done',not_applicable:'N/A'};
+  if(gTag){gTag.textContent=stateLabels[gState]||'Not recorded';gTag.className='state-tag '+gState}
+  if(gCyc){gCyc.textContent='Status: '+(stateLabels[gState]||'Not recorded')}
   if(document.activeElement!==$('bookmark'))$('bookmark').value=S.bookmark||'';
   if(document.activeElement!==$('studyNote'))$('studyNote').value=t.note||'';
   $('lastRead').textContent=S.bookmark?'Last read: BG '+S.bookmark:'No bookmark yet';
-  renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();renderListenToday();renderSickNote();
+  renderContextBar();renderMorningRecog();renderRecoveryCard();renderAdaptiveCard();renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();renderListenToday();renderSickNote();renderTomorrowCard();
 }
 function renderToday4(){
   var t=S.today,left=t.target-SL.totalRounds(t),base=S.settings.baseTarget;
@@ -1765,7 +2561,7 @@ function renderToday4(){
   $('openGita').target=S.settings.gitaTarget==='readera'?'_self':'_blank';
 }
 function applyTheme(){
-  var th=SL.themeFor(S.settings.theme,new Date().getHours());
+  var th=SL.themeFor(S.settings.theme,nowParts().hour);
   document.documentElement.setAttribute('data-theme',th);
   var meta=document.querySelector('meta[name=theme-color]');if(meta)meta.content=th==='day'?'#f6ede0':th==='oled'?'#000000':'#0a1229';
   var b=$('themeBtn');if(b)b.textContent=(S.settings.theme==='auto'?'Auto · ':'')+({day:'☀️ Day',dusk:'🌆 Dusk',oled:'🌑 OLED'})[th];
@@ -1840,7 +2636,7 @@ function auEnsureDocks(){
     var card=auCard(p.id);if(!card||card.querySelector('.audock'))return;
     var savedSp=(S&&S.settings&&S.settings.audioSpeeds&&S.settings.audioSpeeds[p.id])||1;
     var d=document.createElement('div');d.className='audock';d.dataset.prayer=p.id;
-    d.innerHTML='<div class="aunone"><button type="button" class="btn s auadd">➕ Add audio</button><div class="small" style="margin-top:4px">Saved only on this device, for listening offline.</div></div>'+
+    d.innerHTML='<div class="aunone"><div class="row" style="margin:0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn s aulink">🔗 Stream link (0 KB)</button><button type="button" class="btn xs auadd">➕ Local file</button></div><div class="aulinkview small hide" style="margin-top:6px"></div><div class="small" style="margin-top:4px">Use a Drive/YouTube link to keep audio off your phone, or attach a local file for offline playback.</div></div>'+
       '<div class="auhas hide"><div class="auname small"></div><audio preload="metadata" playsinline></audio>'+
       '<div class="row" style="margin:6px 0 0;gap:6px"><button type="button" class="btn xs auback" aria-label="Back 10 seconds">−10s</button><button type="button" class="btn s auplay" aria-label="Play">▶</button><button type="button" class="btn xs aufwd" aria-label="Forward 10 seconds">+10s</button><input type="range" class="auseek" min="0" max="1000" value="0" aria-label="Seek"><span class="small autime" style="font-variant-numeric:tabular-nums">0:00</span></div>'+
       '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn xs auloop" aria-pressed="false">↻ Loop</button><span class="auspeeds">'+auSpeedsHtml(savedSp)+'</span><button type="button" class="btn xs aureplace">Replace</button><button type="button" class="btn xs auremove">Remove</button></div></div>';
@@ -1874,21 +2670,42 @@ function auEnsureDocks(){
       var b=e.target.closest('[data-sp]');if(!b)return;
       var sp=+b.dataset.sp;audio.playbackRate=sp;
       S.settings.audioSpeeds=S.settings.audioSpeeds||{};S.settings.audioSpeeds[p.id]=sp;
-      if(Cloud&&Cloud.currentUser)persistProfile();
+      persistProfile();
       d.querySelectorAll('.auspeeds button').forEach(function(x){x.classList.toggle('on',x===b)});
       if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
     };
+    d.querySelector('.aulink').onclick=function(){
+      var cur=(S.settings.audioLinks&&S.settings.audioLinks[p.id])||'';
+      dialog('<b>🔗 Stream link · '+esc(p.title)+'</b><p class="small">Paste a Google Drive, YouTube, or audio URL. Uses 0 bytes of phone storage and syncs across devices.</p>'+
+        '<label class="f"><span>Audio URL (leave blank to clear)</span><input type="url" id="auUrlIn" placeholder="https://..." value="'+esc(cur)+'"></label>',function(f){
+        var u=f.querySelector('#auUrlIn').value.trim();
+        S.settings.audioLinks=S.settings.audioLinks||{};
+        if(u&&/^https?:\/\//i.test(u))S.settings.audioLinks[p.id]=u;
+        else delete S.settings.audioLinks[p.id];
+        auRefresh();persistProfile();toast(u?'Stream link saved (0 KB on phone) 🙏':'Stream link cleared');
+      });
+    };
     d.querySelector('.auadd').onclick=function(){auPick(p.id)};
     d.querySelector('.aureplace').onclick=function(){auPick(p.id)};
-    d.querySelector('.auremove').onclick=function(){if(!confirm('Remove the audio from this prayer? The file is only on this device, so this cannot be undone.'))return;auRemove(p.id)};
+    d.querySelector('.auremove').onclick=function(){if(!confirm('Remove the local audio file from this prayer?'))return;auRemove(p.id)};
   });
 }
 function auShow(id,rec){
   var d=auDock(id);if(!d)return;
   var has=!!(rec&&rec.blob);
+  var link=(S&&S.settings&&S.settings.audioLinks&&S.settings.audioLinks[id])||'';
   d.querySelector('.aunone').classList.toggle('hide',has);
   d.querySelector('.auhas').classList.toggle('hide',!has);
-  auSetIndicator(id,has);
+  var lv=d.querySelector('.aulinkview');
+  if(lv){
+    if(link&&!has){
+      lv.innerHTML='<a class="btn xs p" target="_blank" rel="noopener" href="'+esc(link)+'">▶ Open stream link ↗</a>';
+      lv.classList.remove('hide');
+    } else {
+      lv.innerHTML='';lv.classList.add('hide');
+    }
+  }
+  auSetIndicator(id,has||!!link);
   if(!has){
     var a=d.querySelector('audio');
     if(a){a.pause();a.removeAttribute('src');a.load()}
@@ -1927,17 +2744,41 @@ function syncExpandToggle(){
   var allOpen=cards.length>0&&cards.every(function(c){return c.open});
   btn.textContent=allOpen?'Collapse all':'Expand all';
 }
+function updateDeviceStorageEst(){
+  var el=$('devStoreEst');if(!el)return;
+  var cpB=localCheckpointBytes();
+  el.textContent='Active checkpoint: '+SL.fmtBytes(cpB)+'.';
+}
+function clearLocalDeviceStorage(){
+  var tasks=[
+    auAll().then(function(list){
+      return Promise.all((list||[]).map(function(r){auRevoke(r.id);return auDel(r.id)}));
+    }).catch(function(){})
+  ];
+  if('caches' in window){
+    tasks.push(caches.keys().then(function(ks){
+      return Promise.all(ks.filter(function(k){return k.indexOf('sadhana-japa-')===0}).map(function(k){return caches.delete(k)}));
+    }).catch(function(){}));
+  }
+  return Promise.all(tasks).then(function(){
+    if(activeAudio){activeAudio.audio.pause();activeAudio=null;syncMiniPlayer()}
+    return auRefresh();
+  });
+}
 function auRefresh(){
   auEnsureDocks();
   return auAll().then(function(list){
     var have={};(list||[]).forEach(function(rec){if(rec&&rec.id){have[rec.id]=rec;auShow(rec.id,rec)}});
-    auHaveIds={};Object.keys(have).forEach(function(k){auHaveIds[k]=true});
+    var links=(S&&S.settings&&S.settings.audioLinks)||{};
+    auHaveIds={};
+    Object.keys(have).forEach(function(k){auHaveIds[k]=true});
+    Object.keys(links).forEach(function(k){if(links[k])auHaveIds[k]=true});
     (SL.PRAYER_CARDS||[]).forEach(function(p){if(!have[p.id])auShow(p.id,null)});
     var bytes=(list||[]).reduce(function(n,r){return n+(r.size||(r.blob&&r.blob.size)||0)},0),n=(list||[]).length,el=$('auUsage');
-    if(el)el.textContent=n?('This device is holding '+n+' prayer recording'+(n===1?'':'s')+' ('+SL.fmtBytes(bytes)+').'):'No prayer audio is stored on this device yet.';
-    if(n)auPersist();
+    if(el)el.textContent=n?('Local audio on this phone: '+n+' file'+(n===1?'':'s')+' ('+SL.fmtBytes(bytes)+').'):'Local audio on this phone: 0 KB.';
+    updateDeviceStorageEst();
     applyGuideFilter();
-  }).catch(function(){var el=$('auUsage');if(el)el.textContent='Audio storage is not available in this browser.';});
+  }).catch(function(){var el=$('auUsage');if(el)el.textContent='Local audio on this phone: 0 KB.';updateDeviceStorageEst()});
 }
 function auPick(id){auPending=id;$('auFile').click()}
 function auSave(id,file){
@@ -1979,6 +2820,7 @@ function chime(){var c=audio();if(!c)return;var t0=c.currentTime+0.02;
 /* ---------- Ekadashi / festival / backup / altar / verse ---------- */
 function renderDayCards(){
   var k=S.today.date,h=SL.holyToday(S.holy,k),out='',base=S.settings.baseTarget||16;
+  var recPrayer=SL.holyRecommendedPrayer(h);
   if(h.breakfast&&!S.today.fastBroken){
     var e=h.breakfast;
     out+='<div class="ek"><h3>🌅 Break your fast this morning</h3>'+esc(e.name)+' ends today. '+(e.bfStart?'Break fast between <b>'+SL.fmt12(e.bfStart)+(e.bfEnd?'</b> and <b>'+SL.fmt12(e.bfEnd):'</b> or later')+'</b> (Lubbock time).':'Break fast after sunrise.')+
@@ -1986,22 +2828,24 @@ function renderDayCards(){
       '<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs p" id="bfDone" type="button">✓ Fast broken</button></div></div>';
   }
   if(h.fast){
-    var f=h.fast,ekTarget=base+4,ekSet=S.today.target>=ekTarget;
+    var f=h.fast,ekTarget=base+4,ekSet=(S.today.holyExtra||0)>=4||S.today.target>=ekTarget;
     out+='<div class="ek"><h3>🪔 Ekadashi today: '+esc(f.name)+'</h3>No grains, beans, or legumes today (ISKCON standard). Avoid:<ul>'+
       '<li>Grains: rice, wheat, corn, oats, barley, and flour made from them</li><li>Beans, lentils (dal), peas, and soy, including tofu and soy sauce</li><li>Certain spices: asafoetida (hing), and as usual, no onion or garlic</li></ul>'+
       'Fruits, vegetables, milk products, nuts, and potatoes are fine. A good day for a few extra rounds, or hearing a class or kirtan.'+
-      '<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs'+(ekSet?'':' p')+'" id="ekPlus4" type="button">'+(ekSet?'✓ Target set to '+S.today.target+' rounds':'🎯 +4 Ekadashi rounds ('+ekTarget+')')+'</button></div>'+
+      '<div class="row" style="margin:8px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn xs'+(ekSet?'':' p')+'" id="ekPlus4" type="button">'+(ekSet?'✓ Ekadashi target: '+S.today.target+' rounds':'🎯 +4 Ekadashi rounds ('+ekTarget+')')+'</button>'+
+      (recPrayer?'<button class="btn xs" id="holyPrayerBtn" type="button">🙏 '+esc(recPrayer.label)+'</button>':'')+'</div>'+
       (f.breakDate?'<div class="small" style="margin-top:6px">Break fast '+nice(f.breakDate)+(f.bfStart?', '+SL.fmt12(f.bfStart)+(f.bfEnd?' – '+SL.fmt12(f.bfEnd):' or later'):'')+'.</div>':'')+'</div>';
   }
-  h.festivals.forEach(function(e){out+='<div class="ek"><h3>🌸 Today: '+esc(e.name)+'</h3>'+(e.desc?esc(e.desc)+'. ':'')+(e.fast?esc(e.fast)+'.':'')+'</div>'});
-  if(!(Cloud&&Cloud.currentUser)&&SL.backupDue(k,S.lastExport,S.backupSnooze)){
+  h.festivals.forEach(function(e){out+='<div class="ek"><h3>🌸 Today: '+esc(e.name)+'</h3>'+(e.desc?esc(e.desc)+'. ':'')+(e.fast?esc(e.fast)+'.':'')+(recPrayer&&!h.fast?'<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs" id="holyPrayerBtn" type="button">🙏 '+esc(recPrayer.label)+'</button></div>':'')+'</div>'});
+  if(!(Cloud&&Cloud.currentUser)&&!isChantingActive()&&SL.backupDue(k,S.lastExport,S.backupSnooze)){
     out+='<div class="banner">☁️ Sign in with Google to back up and sync automatically across your devices.<div class="row" style="margin:8px 0 0;justify-content:flex-start"><button class="btn xs p" id="bkSignIn" type="button">Sign in with Google</button><button class="btn xs" id="bkLater" type="button">Later</button></div></div>';
   }
   $('dayCards').innerHTML=out;
   var bf=$('bfDone');if(bf)bf.onclick=function(){S.today.fastBroken=true;renderDayCards();persistDay(S.today.date);toast('Fast broken · Hare Krishna 🙏')};
-  var ekb=$('ekPlus4');if(ekb)ekb.onclick=function(){S.today.target=base+4;S.today.override=true;renderJapa();persistDay(S.today.date);toast('Ekadashi target: '+(base+4)+' rounds 🪔')};
+  var ekb=$('ekPlus4');if(ekb)ekb.onclick=function(){S.today.holyExtra=4;S.today.override=false;SL.applyTargetBreakdown(S);renderJapa();renderPlan();persistDay(S.today.date);toast('Ekadashi target: '+S.today.target+' rounds 🪔')};
+  var hpb=$('holyPrayerBtn');if(hpb&&recPrayer)hpb.onclick=function(){show('guide');var card=auCard(recPrayer.id);if(card){card.classList.remove('hide');card.open=true;setTimeout(function(){card.scrollIntoView({behavior:'smooth',block:'center'})},60)}};
   var bs=$('bkSignIn');if(bs)bs.onclick=function(){ensureAuth()};
-  var bl=$('bkLater');if(bl)bl.onclick=function(){S.backupSnooze=k;renderDayCards();if(Cloud&&Cloud.currentUser)persistProfile()};
+  var bl=$('bkLater');if(bl)bl.onclick=function(){S.backupSnooze=k;renderDayCards();persistProfile()};
 }
 function renderAltar(){
   var items=S.settings.altarItems||[],done=items.filter(function(it){return !!(S.today.altar&&S.today.altar[it])}).length;
@@ -2015,7 +2859,7 @@ function renderVerse(){
 }
 
 /* ---------- Backup export ---------- */
-function markExported(){S.lastExport=todayKey();S.backupSnooze=null;renderDayCards();if(Cloud&&Cloud.currentUser)persistProfile();toast('Backup saved 🙏')}
+function markExported(){S.lastExport=todayKey();S.backupSnooze=null;renderDayCards();persistProfile();toast('Backup saved 🙏')}
 function download(name,text,type){var blob=new Blob([text],{type:type}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1500)}
 function shareOrDownload(name,text,type,title,done){
   var file=null;try{file=new File([text],name,{type:type})}catch(e){}
@@ -2032,7 +2876,7 @@ function triggersSupported(){return typeof window.TimestampTrigger!=='undefined'
 function showNote(title,body,tag){swReg().then(function(r){if(r)return r.showNotification(title,{body:body,tag:tag,icon:'icon.svg',badge:'icon.svg'});new Notification(title,{body:body,tag:tag})}).catch(function(){})}
 function scheduleNotifs(){
   clearNotifs();var ok='Notification' in window&&Notification.permission==='granted';
-  renderNotifState();if(!S.settings.notify||!ok)return;
+  renderNotifState();if(!S.settings.notify||!ok||S.today.sick||S.today.dayType==='sick')return;
   var bl=SL.upcomingBlocks(curPlan().plan,S.today.date,Date.now());
   if(triggersSupported()){swReg().then(function(r){if(!r)return;bl.forEach(function(b){r.showNotification(b.label,{body:'Sadhana Japa · '+SL.fmt12(b.start),tag:'blk-'+S.today.date+'-'+b.start,icon:'icon.svg',showTrigger:new TimestampTrigger(b.ts)}).catch(function(){})})})}
   else bl.forEach(function(b){var ms=b.ts-Date.now();if(ms<2147483000)notifTimers.push(setTimeout(function(){showNote(b.label,'Sadhana Japa · '+SL.fmt12(b.start),'blk-'+S.today.date+'-'+b.start)},ms))});
@@ -2046,16 +2890,24 @@ function renderNotifState(){
   st.textContent=on?(triggersSupported()?'On. Today’s remaining blocks are scheduled.':'On. They fire while the app is open or still running in the background. Keep your Clock alarms for wake-up.'):'Off';
 }
 function blockChimeCheck(){
-  if(!S.settings.chimeBlocks)return;var nm=nowMin();
-  (curPlan().plan||[]).forEach(function(b){var k=S.today.date+b.start;if(SL.toMin(b.start)===nm&&!chimed[k]){chimed[k]=1;chime();toast('🔔 '+b.label)}});
+  if(!S.settings.chimeBlocks||isChantingActive()||S.today.sick||S.today.dayType==='sick')return;var nm=nowMin();
+  (curPlan().plan||[]).forEach(function(b){var k=S.today.date+b.start;if(SL.toMin(b.start)===nm&&!chimed[k]){chimed[k]=1;chime();toast('🔔 '+b.label,{nonEssential:true})}});
 }
-function curPlan(){var ty=SL.dayType(S.today.date,S.settings.dayTypes);return {type:ty,plan:S.settings.plans[ty]||[]}}
-function nowMin(){var d=new Date();return d.getHours()*60+d.getMinutes()}
+function curPlan(){
+  var ty=SL.dayType(S.today.date,S.settings.dayTypes,S.holy,S.today);
+  var tplKey=SL.templateKeyFor(ty,S.today.date);
+  var basePlan=S.settings.plans[tplKey]||[];
+  var plan=(S.today&&Array.isArray(S.today.acceptedPlan)&&S.today.acceptedPlan.length)?S.today.acceptedPlan:basePlan;
+  return {type:ty,templateKey:tplKey,basePlan:basePlan,plan:plan,isAdapted:plan!==basePlan};
+}
+function nowMin(){return nowParts().totalMin}
 function renderNext(){
   var cp=curPlan(),st=SL.blockStatus(cp.plan,nowMin()),b=cp.plan[st.index],h='';
-  if(st.state==='now')h='<div class="lbl">Now · '+TYPES[cp.type]+'</div><div class="what">'+esc(b.label)+'</div><div class="small">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+'</div>';
-  else if(st.state==='next')h='<div class="lbl">Next · '+TYPES[cp.type]+'</div><div class="what">'+esc(b.label)+'</div><div class="small">at '+SL.fmt12(b.start)+'</div>';
-  else{var tk=SL.addDays(S.today.date,1),tp=S.settings.plans[SL.dayType(tk,S.settings.dayTypes)]||[],w=tp[0];h='<div class="lbl">Rest well · '+TYPES[cp.type]+'</div><div class="what">Tomorrow</div><div class="small">'+(w?esc(w.label)+' '+SL.fmt12(w.start):'')+'</div>'}
+  var lblType=TYPES[cp.type]||cp.type;
+  if(cp.type==='sick'){h='<div class="lbl">Rest well · Sick / rest</div><div class="what">Gentle day</div><div class="small">Chant as energy permits; no carryover tomorrow</div>'}
+  else if(st.state==='now')h='<div class="lbl">Now · '+lblType+(cp.isAdapted?' · adapted':'')+'</div><div class="what">'+esc(b.label)+'</div><div class="small">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+'</div>';
+  else if(st.state==='next')h='<div class="lbl">Next · '+lblType+(cp.isAdapted?' · adapted':'')+'</div><div class="what">'+esc(b.label)+'</div><div class="small">at '+SL.fmt12(b.start)+'</div>';
+  else{var tp=SL.buildTomorrowPreview(S,S.today.date,S.holy);h='<div class="lbl">Rest well · '+lblType+'</div><div class="what">Tomorrow</div><div class="small">'+(tp.wakeTime?'Wake '+SL.fmt12(tp.wakeTime)+' · ':'')+tp.plannedTotal+' rounds</div>'}
   $('nextBox').innerHTML=h;
 }
 function holyLine(x){
@@ -2076,17 +2928,18 @@ function tap(ev){
   if(S.settings.tapGuard&&now-lastTapMs<1500)return;
   lastTapMs=now;
   spawnRipple(ev);
-  var res=SL.tapBead(S.today,now,S.paceLog);
+  SL.noteFirstActivity(S.today,'japa',nowParts().hhmm);
+  var res=SL.tapBead(S.today);
   var done=res.completed;
   if(done){
-    if(S.settings.vibRound)vib([180,90,180]);
+    if(S.settings.vibRound)vib([140,80,180]);
     if(S.settings.chimeRound)chime();
     var p=$('pad');p.classList.add('flash');
     $('malaArc').setAttribute('stroke-dashoffset','0');
-    setTimeout(function(){p.classList.remove('flash');renderJapa()},550);
+    setTimeout(function(){p.classList.remove('flash');renderJapa();flushPendingSwPrompt()},550);
     var tot=SL.totalRounds(S.today);
     toast(tot>=S.today.target?'Round complete. All '+S.today.target+' done today 🙏':'Round complete · '+tot+' of '+S.today.target);
-    persistTodayDebounced(true);
+    persistTodayCheckpoint(true);
     $('totNum').textContent=tot;$('beadNum').textContent=0;
     var frac=S.today.target>0?Math.min(1,tot/S.today.target):0;
     $('ringArc').setAttribute('stroke-dashoffset',(314.16*(1-frac)).toFixed(1));
@@ -2096,22 +2949,53 @@ function tap(ev){
     return;
   }
   if(S.settings.vibBead)vib(12);
-  renderJapa();persistTodayDebounced(false);requestWake();
+  renderJapa();persistTodayCheckpoint(false);requestWake();
 }
 
 /* ---------- Plan ---------- */
 function renderPlan(){
   var cp=curPlan(),ov=S.settings.dayTypes[S.today.date],h='';
-  [['auto','Auto'],['weekday','Weekday'],['late','Late AM'],['weekend','Weekend']].forEach(function(o){var on=(o[0]==='auto'&&!ov)||o[0]===ov;h+='<button type="button" data-t="'+o[0]+'" class="'+(on?'on':'')+'">'+o[1]+'</button>'});
+  [['auto','Auto'],['weekday','Weekday'],['late','Late AM'],['weekend','Weekend'],['travel','Travel'],['sick','Sick / Rest'],['festival','Festival'],['custom','Custom']].forEach(function(o){
+    var on=(o[0]==='auto'&&!ov&&!S.today.sick)||o[0]===ov||(o[0]==='sick'&&S.today.sick);
+    h+='<button type="button" data-t="'+o[0]+'" class="'+(on?'on':'')+'">'+o[1]+'</button>';
+  });
   $('typeSeg').innerHTML=h;
-  $('typeNote').textContent=(ov?'Set by hand for today: ':'Chosen automatically: ')+TYPES[cp.type];
+  $('typeNote').textContent=(ov||S.today.sick?'Set for today: ':'Chosen automatically: ')+(TYPES[cp.type]||cp.type)+(S.today.planLocked?' · 🔒 Locked':'')+(cp.isAdapted?' · Adapted for today':'');
+  var lb=$('planLockBtn');if(lb)lb.textContent=S.today.planLocked?'🔒 Plan locked (tap to unlock)':'🔓 Lock today’s plan';
+  var rb=$('planResetDayBtn');if(rb)rb.classList.toggle('hide',!(cp.isAdapted||S.today.planDismissed||S.today.planLocked));
+
+  var pb=$('planAdaptBanner');
+  if(pb){
+    var ad=(!S.today.planLocked&&!cp.isAdapted&&cp.type!=='sick')?SL.buildAdaptivePlan(cp.basePlan,{nowMin:nowMin(),completedRounds:SL.totalRounds(S.today),targetRounds:S.today.target,dayType:cp.type,locked:false}):null;
+    if(ad&&ad.changed){
+      pb.innerHTML='<h4>🧭 Adaptive round redistribution</h4><div class="small">'+esc(ad.summary)+'</div>'+
+        '<div class="row" style="margin:8px 0 0;justify-content:flex-start;gap:6px"><button type="button" class="btn xs p" id="pAdAccept">Use for today</button><button type="button" class="btn xs" id="pAdLock">Lock original</button></div>';
+      pb.classList.remove('hide');
+      $('pAdAccept').onclick=function(){S.today.acceptedPlan=ad.blocks;renderPlan();renderJapa();persistDay(S.today.date);toast('Applied adjusted plan for today 🙏')};
+      $('pAdLock').onclick=function(){S.today.planLocked=true;renderPlan();renderJapa();persistDay(S.today.date);toast('Today’s plan locked')};
+    } else pb.classList.add('hide');
+  }
+
   var st=SL.blockStatus(cp.plan,nowMin()),sorted=cp.plan.map(function(b,i){return [b,i]}).sort(function(a,b){return SL.toMin(a[0].start)-SL.toMin(b[0].start)});
-  $('planList').innerHTML=sorted.map(function(x){var b=x[0],cls=x[1]===st.index?st.state:'';return '<div class="blk '+cls+'"><div class="t">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+'</div><div>'+esc(b.label)+(cls==='now'?'<span class="tag">now</span>':cls==='next'?'<span class="tag">next</span>':'')+'</div></div>'}).join('')+(st.state==='done'?'<div class="small" style="margin:8px">Today’s plan is done. Rest well 🙏</div>':'');
+  $('planList').innerHTML=sorted.map(function(x){
+    var b=x[0],cls=x[1]===st.index?st.state:'';
+    if(b.fixed)cls+=' fixed-blk';
+    if(b.adjusted)cls+=' adj-blk';
+    return '<div class="blk '+cls+'"><div class="t">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+(b.fixed?' 🔒':'')+'</div><div>'+esc(b.label)+(cls.indexOf('now')>=0?'<span class="tag">now</span>':cls.indexOf('next')>=0?'<span class="tag">next</span>':'')+(b.adjusted?'<span class="tag">shifted</span>':'')+'</div></div>';
+  }).join('')+(st.state==='done'?'<div class="small" style="margin:8px">Today’s plan is done. Rest well 🙏</div>':'');
 }
 
 /* ---------- Holy ---------- */
 function renderHoly(){
   var tk=S.today.date,items=S.holy.slice().sort(function(a,b){return a.date<b.date?-1:1}).filter(function(e){return e.date>=tk||e.breakDate===tk});
+  var cs=SL.calendarStatus(S.holy,tk),expEl=$('calExpiryBanner');
+  if(expEl){
+    if(cs.expired){expEl.innerHTML='⚠️ Calendar dates ended on '+esc(cs.validThrough)+'. Add upcoming Lubbock, TX Vaishnava dates in Settings.';expEl.classList.remove('hide')}
+    else if(cs.expiringSoon){expEl.innerHTML='📅 Calendar data runs through <b>'+nice(cs.validThrough)+'</b> ('+cs.daysRemaining+' days left). Plan to update dates for the new year soon.';expEl.classList.remove('hide')}
+    else expEl.classList.add('hide');
+  }
+  var srcEl=$('holySourceNote'),cm=(S.settings&&S.settings.calendarMeta)||SL.DEFAULT_CAL_META;
+  if(srcEl)srcEl.textContent='Location: '+cm.location+' ('+activeTz()+'). Source: '+cm.source+(cs.validThrough?' · Covers through '+cs.validThrough+'.':'.')+' Edit or add dates in Settings.';
   var n=SL.nextHoly(S.holy,tk)[0],nb=$('holyNext');
   if(n){nb.innerHTML='🪔 '+holyLine(n);nb.classList.remove('hide')}else nb.classList.add('hide');
   var h='',m='';
@@ -2224,18 +3108,31 @@ function renderHist(){
 /* ---------- Settings ---------- */
 function renderSet(){
   $('sBase').value=S.settings.baseTarget;$('sTapGuard').checked=!!S.settings.tapGuard;$('sVibBead').checked=S.settings.vibBead;$('sVibRound').checked=S.settings.vibRound;$('sWake').checked=S.settings.wakeLock;$('sTheme').value=S.settings.theme;$('sPhonetics').checked=S.settings.showPhonetics!==false;$('sGita').value=S.settings.gitaTarget;$('sGitaUrl').value=S.settings.gitaCustomUrl||'';$('sGitaUrlWrap').classList.toggle('hide',S.settings.gitaTarget!=='custom');$('sChimeRound').checked=S.settings.chimeRound;$('sChimeBlocks').checked=S.settings.chimeBlocks;
+  if($('sRecovMode'))$('sRecovMode').value=S.settings.recoveryMode||'spread';
+  if($('sRecovMax'))$('sRecovMax').value=S.settings.recoveryMaxPerDay||2;
+  if($('sEkExtra'))$('sEkExtra').value=String(S.settings.ekadashiExtraRounds||0);
+  if($('sHand'))$('sHand').value=S.settings.handMode||'right';
+  if($('sTz'))$('sTz').value=activeTz();
+  var cm=(S.settings&&S.settings.calendarMeta)||SL.DEFAULT_CAL_META,cs=SL.calendarStatus(S.holy,S.today.date);
+  if($('sCalMeta'))$('sCalMeta').textContent=cm.location+' ('+activeTz()+') · '+cm.source+(cs.validThrough?' · Valid through '+cs.validThrough:'');
   var m=S.settings.mentors||{};
   if(document.activeElement!==$('sAnjanaPhone'))$('sAnjanaPhone').value=m.anjanaPhone||'';
   if(document.activeElement!==$('sRajPhone'))$('sRajPhone').value=m.rajPhone||'';
   $('altarEdit').innerHTML=(S.settings.altarItems||[]).map(function(it,i){return '<div class="hol"><div style="flex:1">'+esc(it)+'</div><button type="button" class="btn xs" data-adel="'+i+'" aria-label="Remove item">✕</button></div>'}).join('');
-  var h='';Object.keys(TYPES).forEach(function(t){h+='<button type="button" data-t="'+t+'" class="'+(t===planEditType?'on':'')+'">'+(t==='weekend'?'Weekend':TYPES[t])+'</button>'});
+  var h='';['weekday','late','weekend'].forEach(function(t){h+='<button type="button" data-t="'+t+'" class="'+(t===planEditType?'on':'')+'">'+(t==='weekend'?'Weekend':TYPES[t])+'</button>'});
   $('planEditSeg').innerHTML=h;
-  $('planEdit').innerHTML=(S.settings.plans[planEditType]||[]).map(function(b,i){return '<div class="blkedit" data-i="'+i+'"><input type="text" data-f="label" value="'+esc(b.label)+'"><input type="time" data-f="start" value="'+esc(b.start)+'"><input type="time" data-f="end" value="'+esc(b.end)+'"><button type="button" class="btn xs" data-del="'+i+'" aria-label="Delete block">✕</button></div>'}).join('');
+  $('planEdit').innerHTML=(S.settings.plans[planEditType]||[]).map(function(b,i){
+    var rVal=SL.inferBlockRounds(b);
+    return '<div class="blkedit" data-i="'+i+'">'+
+      '<div class="blkedit-top"><input type="text" data-f="label" value="'+esc(b.label)+'" aria-label="Block label"><button type="button" class="btn xs" data-del="'+i+'" aria-label="Delete block">✕</button></div>'+
+      '<div class="blkedit-bot"><input type="time" data-f="start" value="'+esc(b.start)+'" aria-label="Start time"><input type="time" data-f="end" value="'+esc(b.end)+'" aria-label="End time"><input type="number" min="0" max="64" data-f="rounds" value="'+rVal+'" title="Planned rounds" aria-label="Planned rounds"><label class="fxchk" title="Protected / fixed window"><input type="checkbox" data-f="fixed"'+(b.fixed?' checked':'')+'>🔒</label></div></div>';
+  }).join('');
   var ch='';['weekday','late','weekend'].forEach(function(t){ch+='<button type="button" data-t="'+t+'" class="'+(t===calType?'on':'')+'">'+(t==='weekend'?'Weekend':TYPES[t])+'</button>'});$('calSeg').innerHTML=ch;
   var ck=SL.nextDateOfType(calType,S.today.date,S.settings.dayTypes);
   $('calLinks').innerHTML=(S.settings.plans[calType]||[]).map(function(b){return '<div class="hol"><div class="dt">'+SL.fmt12(b.start)+'</div><div style="flex:1">'+esc(b.label)+'</div><a class="btn xs" target="_blank" rel="noopener" href="'+esc(SL.gcalLink(b,calType,ck))+'">📅 Add</a></div>'}).join('');
   var list=S.holy.map(function(e,i){return [e,i]}).sort(function(a,b){return a[0].date<b[0].date?-1:1});
   $('holyEdit').innerHTML=list.map(function(x){var e=x[0];return '<div class="hol"><div class="dt">'+esc(e.date)+'</div><div style="flex:1">'+esc(e.name)+'</div><button type="button" class="btn xs" data-hedit="'+x[1]+'">Edit</button><button type="button" class="btn xs" data-hdel="'+x[1]+'">✕</button></div>'}).join('');
+  updateDeviceStorageEst();
 }
 function fillHolyForm(e){$('hDate').value=e.date||'';$('hType').value=e.type||'ekadashi';$('hName').value=e.name||'';$('hBreak').value=e.breakDate||'';$('hNote').value=e.fast||e.note||'';$('hFrom').value=e.bfStart||'';$('hTo').value=e.bfEnd||''}
 
@@ -2283,12 +3180,12 @@ function renderListenToday(){
   var k=S.today.date,L=SL.listenList(S,k),box=$('listenToday');if(!box)return;
   box.innerHTML=L.length?L.map(function(x,i){return '<div class="lrow"><span style="flex:1">🎧 '+esc(x.what)+' · '+SL.fmtMinutes(x.minutes)+'</span><button type="button" class="btn xs x" data-ldel="'+i+'" aria-label="Remove listening entry">✕</button></div>'}).join(''):'<div class="small">Nothing logged today yet.</div>';
   var tot=SL.listenMinutes(L);$('listenTot').textContent=tot?'Today: '+SL.fmtMinutes(tot):'';
-  var sb=$('sickBtn');if(sb){var on=!!S.today.sick;sb.classList.toggle('on',on);sb.textContent=on?'🤒 Sick day, rest · tap to undo':'🤒 Mark today as sick day'}
+  var sb=$('sickBtn');if(sb){var on=!!(S.today.sick||S.today.dayType==='sick');sb.classList.toggle('on',on);sb.textContent=on?'🤒 Sick / rest · tap to undo':'🤒 Sick / rest day'}
   renderHearingTimer();
 }
 function renderSickNote(){
   var t=S.today,el=$('sickNote');if(!el)return;
-  if(t.sick){el.innerHTML='🤒 <b>Sick day, rest.</b> Missed rounds won’t carry to tomorrow, and your streak is kept.';el.classList.remove('hide')}
+  if(t.sick||t.dayType==='sick'){el.innerHTML='🤒 <b>Sick / rest day.</b> Nonessential reminders are quieted, no recovery rounds carry to tomorrow, and your streak is kept. Chant gently as energy permits.';el.classList.remove('hide')}
   else el.classList.add('hide');
 }
 function openEditDay(k){
@@ -2296,7 +3193,7 @@ function openEditDay(k){
   if(k>S.today.date){toast('That day hasn’t come yet');return}
   var r=S.history[k]||{rounds:0,target:S.settings.baseTarget};
   dialog('<b>'+nice(k)+'</b>'+numField('hR','Rounds chanted',r.rounds)+numField('hT','Target',r.target)+
-    '<label class="chk"><input type="checkbox" id="hSick"'+(r.sick?' checked':'')+'> 🤒 Sick day, rest <span class="small">(no makeup carries; streak kept)</span></label>'+
+    '<label class="chk"><input type="checkbox" id="hSick"'+(r.sick?' checked':'')+'> 🤒 Sick / rest day <span class="small">(no recovery carries; streak kept)</span></label>'+
     listenEditorHtml(k)+
     '<label class="chk"><input type="checkbox" id="hClr"> Clear this day</label>',function(f){
     if(f.querySelector('#hClr').checked){var had=!!S.history[k];delete S.history[k];if(had)removeDayCloud(k);renderView(activeView);renderJapa();return}
@@ -2308,6 +3205,27 @@ function openEditDay(k){
     persistDay(k);if(syncT)persistDay(S.today.date);
     renderHist();renderJapa();
   });
+}
+function setTodayDayType(dt){
+  var k=S.today.date;
+  S.today.acceptedPlan=null;
+  S.today.planDismissed=false;
+  if(dt==='auto'||dt==='regular'){
+    delete S.settings.dayTypes[k];
+    S.today.dayType=null;
+    SL.setSick(S,k,false);
+  } else if(dt==='sick'){
+    S.settings.dayTypes[k]='sick';
+    S.today.dayType='sick';
+    SL.setSick(S,k,true);
+  } else {
+    S.settings.dayTypes[k]=dt;
+    S.today.dayType=dt;
+    SL.setSick(S,k,false);
+  }
+  SL.syncTodayCarry(S);
+  renderJapa();renderPlan();scheduleNotifs();
+  persistProfile();persistDay(k);
 }
 
 function renderView(v){
@@ -2322,7 +3240,7 @@ function renderView(v){
 function renderAll(){applyTheme();applyPhonetics();renderJapa();renderPlan();renderHoly();renderHist();renderGuide();renderSet()}
 function show(v){
   activeView=v;
-  if(v!=='japa')setZen(false);
+  if(v!=='japa'){setZen(false);flushPendingSwPrompt()}
   ['japa','plan','holy','hist','guide','set'].forEach(function(x){$('v-'+x).classList.toggle('hide',x!==v)});
   document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v)});
   if(v==='japa')requestWake();else releaseWake();
@@ -2335,23 +3253,73 @@ function bind(){
     ensureAuth();
   };
   $('sAcctBtn').onclick=function(){ensureAuth()};
-  $('sSignOutBtn').onclick=function(){if(!Cloud)return;Cloud.signOut().then(function(){toast('Signed out')}).catch(handleCloudErr)};
+  $('sSignOutBtn').onclick=function(){if(!Cloud)return;clearLocalCheckpoint();Cloud.signOut().then(function(){toast('Signed out · local checkpoint cleared')}).catch(handleCloudErr)};
   $('authFallbackClose').onclick=hideAuthFallback;
+
+  $('ctxPills').onclick=function(e){
+    var b=e.target.closest('button[data-ctx]');if(!b)return;
+    S.settings.dashboardOverride=b.dataset.ctx;
+    lastAppliedCtx=null;
+    renderContextBar();persistProfile();
+  };
+  $('dayTypeBtn').onclick=function(){
+    var cur=SL.dayType(S.today.date,S.settings.dayTypes,S.holy,S.today);
+    dialog('<b>Today’s day type ('+nice(S.today.date)+')</b><p class="small">Adjusts today’s presentation and reminders without changing your regular templates or commitments.</p>'+
+      '<div class="row" style="flex-wrap:wrap;justify-content:flex-start;gap:6px;margin-top:10px">'+
+      [['auto','Auto (Regular)'],['late','Late start'],['sick','Sick / rest'],['travel','Travel'],['festival','Festival'],['custom','Custom']].map(function(o){
+        return '<button type="button" class="btn s'+(cur===o[0]?' p':'')+'" data-pickdt="'+o[0]+'">'+o[1]+'</button>';
+      }).join('')+'</div><input type="hidden" id="pickedDt" value="'+esc(cur)+'">',function(f){
+      setTodayDayType(f.querySelector('#pickedDt').value);
+      toast('Day type updated 🙏');
+    });
+    var f=$('dlgForm');
+    f.querySelectorAll('[data-pickdt]').forEach(function(b){
+      b.onclick=function(){
+        f.querySelector('#pickedDt').value=b.dataset.pickdt;
+        f.querySelectorAll('[data-pickdt]').forEach(function(x){x.classList.toggle('p',x===b)});
+      };
+    });
+  };
 
   $('pad').addEventListener('pointerdown',function(e){e.preventDefault();tap(e)});
   $('pad').addEventListener('contextmenu',function(e){e.preventDefault()});
   $('pad').addEventListener('keydown',function(e){if(e.key===' '||e.key==='Enter'){e.preventDefault();tap()}});
   $('pad').tabIndex=0;
   $('zenBtn').onclick=function(e){e.stopPropagation();setZen(true)};
-  $('zenExit').onclick=function(){setZen(false)};
+  $('zenExit').onclick=function(){setZen(false);flushPendingSwPrompt()};
   $('zenDimBtn').onclick=function(){var on=document.body.classList.toggle('dim');this.setAttribute('aria-pressed',on?'true':'false');this.classList.toggle('p',on)};
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.body.classList.contains('zen'))setZen(false)});
-  function doUndo(){if(S.today.counter>0){SL.undoBead(S.today,S.paceLog);renderJapa();persistTodayDebounced(false)}}
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.body.classList.contains('zen')){setZen(false);flushPendingSwPrompt()}});
+  function doUndo(){
+    if(S.today.counter<=0)return;
+    if(S.today.counter%SL.BEADS===0&&!confirm('Undo the last bead (stepping back into the previous round at 107/108)?'))return;
+    var r=SL.undoBead(S.today);
+    renderJapa();
+    persistTodayCheckpoint(r&&r.undoneRound);
+  }
   $('undo').onclick=doUndo;
   $('zenUndo').onclick=doUndo;
-  $('mPlus').onclick=function(){S.today.morning++;renderJapa();persistDay(S.today.date)};
+  $('undoRoundBtn').onclick=function(){
+    var cr=SL.roundsFromCounter(S.today.counter),mr=S.today.morning||0;
+    if(cr===0&&mr===0)return;
+    var msg=cr>0?'Correct an accidentally completed round by removing 1 counter round (108 beads)?':'Remove 1 morning round?';
+    if(!confirm(msg))return;
+    if(SL.undoCompletedRound(S.today)){renderJapa();persistDay(S.today.date);toast('Corrected −1 round')}
+  };
+  $('mPlus').onclick=function(){SL.noteFirstActivity(S.today,'japa',nowParts().hhmm);S.today.morning++;renderJapa();persistDay(S.today.date)};
   $('mMinus').onclick=function(){if(S.today.morning>0){S.today.morning--;renderJapa();persistDay(S.today.date)}};
-  $('gitaChk').onchange=function(){S.today.gita=this.checked;persistDay(S.today.date);if(this.checked)toast('Gītā study marked 🙏')};
+  $('gitaChk').onchange=function(){
+    SL.setActivityState(S.today,'gita',this.checked?'completed':'not_recorded');
+    if(this.checked)SL.noteFirstActivity(S.today,'study',nowParts().hhmm);
+    renderJapa();persistDay(S.today.date);
+    if(this.checked)toast('Gītā study marked 🙏');
+  };
+  $('gitaStateCycle').onclick=function(){
+    var order=SL.ACTIVITY_STATES,cur=SL.getActivityState(S.today,'gita');
+    var next=order[(order.indexOf(cur)+1)%order.length];
+    SL.setActivityState(S.today,'gita',next);
+    if(next==='completed')SL.noteFirstActivity(S.today,'study',nowParts().hhmm);
+    renderJapa();persistDay(S.today.date);
+  };
   function saveBm(){var v=$('bookmark').value.trim();S.bookmark=v;S.today.bm=v;renderJapa();persistProfile();persistDay(S.today.date);if(v)toast('Last read: BG '+v)}
   $('bmSave').onclick=saveBm;
   $('bookmark').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBm();this.blur()}});
@@ -2390,11 +3358,16 @@ function bind(){
     SL.removeListen(S,S.today.date,+b.dataset.ldel);renderListenToday();persistDay(S.today.date);toast('Entry removed');
   };
 
-  $('sickBtn').onclick=function(){var on=!S.today.sick;SL.setSick(S,S.today.date,on);renderJapa();persistDay(S.today.date);
-    toast(on?'Sick day marked. Rest well 🙏 No makeup carries to tomorrow.':'Sick day unmarked')};
-  $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc;t.curStart=null}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;renderJapa();if(activeView==='hist')renderHist();persistDay(t.date);toast('Today updated')})};
+  $('sickBtn').onclick=function(){
+    var on=!(S.today.sick||S.today.dayType==='sick');
+    setTodayDayType(on?'sick':'auto');
+    toast(on?'Sick / rest day marked. Rest well 🙏 No recovery carries to tomorrow.':'Back to regular day');
+  };
+  $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;renderJapa();if(activeView==='hist')renderHist();persistDay(t.date);toast('Today updated')})};
   document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});
-  $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;var t=b.dataset.t;if(t==='auto')delete S.settings.dayTypes[S.today.date];else S.settings.dayTypes[S.today.date]=t;renderPlan();renderNext();scheduleNotifs();persistProfile()};
+  $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;setTodayDayType(b.dataset.t)};
+  $('planLockBtn').onclick=function(){S.today.planLocked=!S.today.planLocked;renderPlan();renderJapa();persistDay(S.today.date);toast(S.today.planLocked?'Today’s plan locked':'Plan unlocked')};
+  $('planResetDayBtn').onclick=function(){S.today.acceptedPlan=null;S.today.planDismissed=false;S.today.planLocked=false;renderPlan();renderJapa();persistDay(S.today.date);toast('Restored today’s template')};
   $('calPrev').onclick=function(){var y=+calMonth.slice(0,4),m=+calMonth.slice(5)-1;if(m<1){m=12;y--}calMonth=y+'-'+(m<10?'0':'')+m;renderHist()};
   $('calNext').onclick=function(){var y=+calMonth.slice(0,4),m=+calMonth.slice(5)+1;if(m>12){m=1;y++}calMonth=y+'-'+(m<10?'0':'')+m;renderHist()};
   $('cal').onclick=function(e){var b=e.target.closest('button[data-k]');if(!b)return;openEditDay(b.dataset.k)};
@@ -2436,27 +3409,32 @@ function bind(){
   $('mpClose').onclick=function(){if(activeAudio){activeAudio.audio.pause();activeAudio=null}syncMiniPlayer()};
 
   // Settings & shared inputs
-  $('sBase').onchange=function(){var v=parseInt(this.value,10);if(v>0){var d=v-S.settings.baseTarget;S.settings.baseTarget=v;S.today.target=Math.max(1,S.today.target+d);renderJapa();renderSet();persistProfile();persistDay(S.today.date)}};
+  $('sBase').onchange=function(){var v=parseInt(this.value,10);if(v>0){S.settings.baseTarget=v;SL.syncTodayCarry(S);renderJapa();renderSet();persistProfile();persistDay(S.today.date)}};
+  $('sRecovMode').onchange=function(){S.settings.recoveryMode=this.value;SL.syncTodayCarry(S);renderJapa();renderSet();persistProfile();persistDay(S.today.date)};
+  $('sRecovMax').onchange=function(){var v=Math.max(1,Math.min(8,parseInt(this.value,10)||2));S.settings.recoveryMaxPerDay=v;if(S.settings.recoveryPlan)S.settings.recoveryPlan.maxPerDay=v;SL.syncTodayCarry(S);renderJapa();renderSet();persistProfile();persistDay(S.today.date)};
+  $('sEkExtra').onchange=function(){S.settings.ekadashiExtraRounds=parseInt(this.value,10)||0;SL.syncTodayCarry(S);renderJapa();renderSet();persistProfile();persistDay(S.today.date)};
+  $('sHand').onchange=function(){S.settings.handMode=this.value;applyHandMode();persistProfile();toast(this.value==='left'?'Left-handed pad controls on':'Right-handed pad controls on')};
+  $('sTz').onchange=function(){S.settings.timeZone=this.value;S.settings.calendarMeta=S.settings.calendarMeta||{};S.settings.calendarMeta.timeZone=this.value;checkDay();applyTheme();renderAll();persistProfile();toast('Time zone updated')};
   $('sTapGuard').onchange=function(){S.settings.tapGuard=this.checked;persistProfile()};
   $('sVibBead').onchange=function(){S.settings.vibBead=this.checked;if(this.checked)vib(12);persistProfile()};
-  $('sVibRound').onchange=function(){S.settings.vibRound=this.checked;if(this.checked)vib([180,90,180]);persistProfile()};
+  $('sVibRound').onchange=function(){S.settings.vibRound=this.checked;if(this.checked)vib([140,80,180]);persistProfile()};
   $('sWake').onchange=function(){S.settings.wakeLock=this.checked;persistProfile()};
   $('sTheme').onchange=function(){S.settings.theme=this.value;applyTheme();persistProfile()};
   $('sPhonetics').onchange=function(){S.settings.showPhonetics=this.checked;applyPhonetics();persistProfile()};
   $('sAnjanaPhone').onchange=function(){S.settings.mentors=S.settings.mentors||{};S.settings.mentors.anjanaPhone=this.value.trim();persistProfile();toast('Saved Anjana’s WhatsApp')};
   $('sRajPhone').onchange=function(){S.settings.mentors=S.settings.mentors||{};S.settings.mentors.rajPhone=this.value.trim();persistProfile();toast('Saved Raj’s WhatsApp')};
-  $('themeBtn').onclick=function(){var order=['auto','day','dusk','oled'];S.settings.theme=order[(order.indexOf(S.settings.theme)+1)%4];applyTheme();if(activeView==='set')renderSet();if(Cloud&&Cloud.currentUser)persistProfile();toast('Theme: '+(S.settings.theme==='auto'?'Auto':$('themeBtn').textContent))};
+  $('themeBtn').onclick=function(){var order=['auto','day','dusk','oled'];S.settings.theme=order[(order.indexOf(S.settings.theme)+1)%4];applyTheme();if(activeView==='set')renderSet();persistProfile();toast('Theme: '+(S.settings.theme==='auto'?'Auto':$('themeBtn').textContent))};
   $('sGita').onchange=function(){S.settings.gitaTarget=this.value;renderSet();renderJapa();persistProfile()};
   $('sGitaUrl').onchange=function(){S.settings.gitaCustomUrl=this.value.trim();renderJapa();persistProfile()};
   $('calSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;calType=b.dataset.t;renderSet()};
   $('sankalpa').addEventListener('change',function(){S.today.sankalpa=this.value.trim();persistDay(S.today.date)});
   $('sankalpa').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();this.blur()}});
-  $('meals').onclick=function(e){var b=e.target.closest('button[data-meal]');if(!b)return;var k=b.dataset.meal;S.today.meals=S.today.meals||{};S.today.meals[k]=!S.today.meals[k];renderToday4();persistDay(S.today.date);if(S.today.meals[k])toast('Oṁ tat sat 🙏')};
+  $('meals').onclick=function(e){var b=e.target.closest('button[data-meal]');if(!b)return;var k=b.dataset.meal;S.today.meals=S.today.meals||{};var next=!S.today.meals[k];SL.setActivityState(S.today,'meal_'+k,next?'completed':'not_recorded');renderToday4();persistDay(S.today.date);if(next)toast('Oṁ tat sat 🙏')};
   $('adjTarget').onclick=function(){var t=S.today,base=S.settings.baseTarget;
-    dialog('<b>Today’s target ('+nice(t.date)+')</b><p class="small">Just for today. Your usual '+base+' stays the same, and a changed target never creates makeup rounds for tomorrow.</p>'+numField('aT','Rounds today',t.target)+
+    dialog('<b>Today’s target ('+nice(t.date)+')</b><p class="small">Just for today. Your base commitment ('+base+') stays unchanged, and a manual one-day target never creates recovery rounds tomorrow.</p>'+numField('aT','Rounds today',t.target)+
       '<div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button type="button" class="btn s" data-set="'+(base+4)+'">Ekadashi +4 ('+(base+4)+')</button><button type="button" class="btn s" data-set="8">Sick / travel (8)</button><button type="button" class="btn s" data-set="reset">Back to usual</button></div>',
-      function(f){var v=f.dataset.reset?null:intVal(f,'aT',t.target);if(v==null){t.target=base+(t.carry||0);t.override=false;toast('Back to usual target')}else if(v!==t.target){t.target=Math.max(1,v);t.override=true;toast('Today’s target: '+t.target)}renderJapa();persistDay(t.date)});
-    var f=$('dlgForm');delete f.dataset.reset;f.querySelectorAll('[data-set]').forEach(function(b){b.onclick=function(){if(b.dataset.set==='reset'){f.dataset.reset='1';f.querySelector('#aT').value=base+(t.carry||0)}else{delete f.dataset.reset;f.querySelector('#aT').value=b.dataset.set}}})};
+      function(f){var v=f.dataset.reset?null:intVal(f,'aT',t.target);if(v==null){t.override=false;t.holyExtra=0;SL.syncTodayCarry(S);toast('Back to usual target')}else if(v!==t.target){t.target=Math.max(1,v);t.override=true;toast('Today’s target: '+t.target)}renderJapa();renderPlan();persistDay(t.date)});
+    var f=$('dlgForm');delete f.dataset.reset;f.querySelectorAll('[data-set]').forEach(function(b){b.onclick=function(){if(b.dataset.set==='reset'){f.dataset.reset='1';f.querySelector('#aT').value=base+(t.recoveryRounds||0)}else{delete f.dataset.reset;f.querySelector('#aT').value=b.dataset.set}}})};
   function auFileChange(){var el=$('auFile'),f=el.files&&el.files[0],id=auPending;el.value='';auPending=null;if(f&&id)auSave(id,f)}$('auFile').addEventListener('change',auFileChange);
   $('qAdd').onclick=function(){
     var v=$('qNew').value.trim();if(!v)return;
@@ -2481,16 +3459,29 @@ function bind(){
   $('sChimeBlocks').onchange=function(){S.settings.chimeBlocks=this.checked;if(this.checked)chime();persistProfile()};
   $('altarAdd').onclick=function(){var v=$('altarNew').value.trim();if(!v)return;S.settings.altarItems.push(v);$('altarNew').value='';renderSet();renderAltar();persistProfile()};
   $('altarEdit').onclick=function(e){var d=e.target.dataset.adel;if(d==null)return;S.settings.altarItems.splice(+d,1);renderSet();renderAltar();persistProfile()};
-  $('altarList').onchange=function(e){var i=e.target.dataset.ai;if(i==null)return;var it=S.settings.altarItems[+i];if(e.target.checked)S.today.altar[it]=true;else delete S.today.altar[it];renderAltar();persistDay(S.today.date)};
+  $('altarList').onchange=function(e){
+    var i=e.target.dataset.ai;if(i==null)return;
+    var it=S.settings.altarItems[+i];
+    if(e.target.checked){S.today.altar[it]=true;SL.noteFirstActivity(S.today,'seva',nowParts().hhmm)}
+    else delete S.today.altar[it];
+    renderAltar();renderMorningRecog();persistDay(S.today.date);
+  };
   $('icsBtn').onclick=function(){shareOrDownload('sadhana-plan.ics',SL.buildICS(S.settings.plans,S.today.date,S.settings.dayTypes,icsStamp()),'text/calendar','Sadhana plan',function(){toast('Calendar file ready. Open it to import')})};
   $('notifBtn').onclick=function(){
     if(!('Notification' in window))return;
     if(S.settings.notify&&Notification.permission==='granted'){S.settings.notify=false;clearNotifs();renderNotifState();persistProfile();return}
     Notification.requestPermission().then(function(p){S.settings.notify=p==='granted';scheduleNotifs();persistProfile();if(p==='granted')toast('Block reminders on')})};
   $('planEditSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;planEditType=b.dataset.t;renderSet()};
-  $('planEdit').addEventListener('change',function(e){var row=e.target.closest('.blkedit');if(!row||!e.target.dataset.f)return;S.settings.plans[planEditType][+row.dataset.i][e.target.dataset.f]=e.target.value;renderNext();scheduleNotifs();persistProfile()});
+  $('planEdit').addEventListener('change',function(e){
+    var row=e.target.closest('.blkedit');if(!row||!e.target.dataset.f)return;
+    var blk=S.settings.plans[planEditType][+row.dataset.i],f=e.target.dataset.f;
+    if(f==='fixed')blk.fixed=!!e.target.checked;
+    else if(f==='rounds'){var rv=Math.max(0,parseInt(e.target.value,10)||0);blk.rounds=rv;if(rv>0&&blk.kind!=='rounds')blk.kind='rounds'}
+    else blk[f]=e.target.value;
+    renderNext();renderPlan();scheduleNotifs();persistProfile();
+  });
   $('planEdit').addEventListener('click',function(e){var d=e.target.dataset.del;if(d==null)return;S.settings.plans[planEditType].splice(+d,1);renderSet();renderNext();persistProfile()});
-  $('addBlock').onclick=function(){S.settings.plans[planEditType].push({label:'New block',start:'12:00',end:'',kind:'other'});renderSet();persistProfile()};
+  $('addBlock').onclick=function(){S.settings.plans[planEditType].push({label:'New block',start:'12:00',end:'',kind:'other',rounds:0,fixed:false});renderSet();persistProfile()};
   $('resetPlans').onclick=function(){if(confirm('Restore the default times for all three plans?')){S.settings.plans=SL.defaultPlans();renderSet();renderNext();persistProfile();toast('Default times restored')}};
   $('hSave').onclick=function(){var e={type:$('hType').value,name:$('hName').value.trim(),date:$('hDate').value};
     if(!e.date||!e.name){toast('Please add a date and a name');return}
@@ -2502,6 +3493,10 @@ function bind(){
     if(b.dataset.hedit!=null){editingHoly=+b.dataset.hedit;fillHolyForm(S.holy[editingHoly]);$('hDate').scrollIntoView({behavior:'smooth',block:'center'})}
     if(b.dataset.hdel!=null&&confirm('Remove '+S.holy[+b.dataset.hdel].name+'?')){S.holy.splice(+b.dataset.hdel,1);editingHoly=-1;renderSet();renderBanner();persistProfile()}};
   $('hRestore').onclick=function(){if(confirm('Replace the holy-day list with the bundled ISKCON dates? Your own additions will be removed.')){S.holy=BUNDLED_HOLY.slice();renderSet();renderBanner();persistProfile();toast('Bundled dates restored')}};
+  $('clearLocalStorageBtn').onclick=function(){
+    if(!confirm('Clear local prayer audio files and offline caches on this device? Your cloud-synced sadhana data and today’s active beads stay completely safe.'))return;
+    clearLocalDeviceStorage().then(function(){toast('Local audio & caches cleared 🙏')});
+  };
   $('expBtn').onclick=exportData;
   $('expCopy').onclick=function(){
     var j=JSON.stringify(S);$('impText').value=j;
@@ -2523,25 +3518,30 @@ function bind(){
       Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();$('impText').value='';toast('Backup imported & synced 🙏')}).catch(handleCloudErr);
     });
   };
-  $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;S.today.curStart=null;S.today.rounds=[];renderJapa();persistDay(S.today.date);toast('Counter reset')};
+  $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;S.today.roundIds=[];renderJapa();persistDay(S.today.date);toast('Counter reset')};
+  function flushOnLeave(){
+    saveLocalCheckpoint();
+    if(localDirtyAt>0&&Cloud&&Cloud.currentUser){clearTimeout(beadFlushTimer);beadFlushTimer=null;persistDay(S.today.date)}
+  }
   document.addEventListener('visibilitychange',function(){
-    if(document.visibilityState==='hidden'&&beadFlushTimer&&Cloud&&Cloud.currentUser){clearTimeout(beadFlushTimer);beadFlushTimer=null;persistDay(S.today.date)}
-    if(document.visibilityState==='visible'){checkDay();renderView(activeView);requestWake()}
+    if(document.visibilityState==='hidden')flushOnLeave();
+    if(document.visibilityState==='visible'){checkDay();renderView(activeView);requestWake();flushPendingSwPrompt()}
   });
+  window.addEventListener('pagehide',flushOnLeave);
   setInterval(applyTheme,60000);
   setInterval(blockChimeCheck,15000);
-  setInterval(function(){checkDay();if(activeView==='japa')renderNext();if(activeView==='plan')renderPlan()},20000);
+  setInterval(function(){checkDay();if(activeView==='japa'){renderNext();renderContextBar()}if(activeView==='plan')renderPlan()},20000);
 }
-initState();SL.rollover(S,todayKey());SL.syncTodayCarry(S);bind();renderAll();attachCloud();scheduleNotifs();auPersist();auEnsureDocks();auRefresh();
+initState();SL.rollover(S,todayKey());SL.syncTodayCarry(S);bind();renderAll();attachCloud();scheduleNotifs();auEnsureDocks();auRefresh();
 $('pad').addEventListener('pointerdown',function(){if(S.settings.chimeRound||S.settings.chimeBlocks)audio()},{once:true});
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
-  var bar=document.getElementById('updBar'),reloading=false,asked=false;
-  function prompt(w){bar.classList.remove('hide');bar.onclick=function(){bar.textContent='Updating…';asked=true;w.postMessage('skipWaiting')}}
-  navigator.serviceWorker.addEventListener('controllerchange',function(){if(asked&&!reloading){reloading=true;location.reload()}});
+  var reloading=false;
+  function queueSwPrompt(w){pendingSwWorker=w;flushPendingSwPrompt()}
+  navigator.serviceWorker.addEventListener('controllerchange',function(){if(window.__sjSwAsked&&!reloading){reloading=true;location.reload()}});
   navigator.serviceWorker.register('sw.js').then(function(reg){
-    if(reg.waiting&&navigator.serviceWorker.controller)prompt(reg.waiting);
-    reg.addEventListener('updatefound',function(){var w=reg.installing;if(!w)return;w.addEventListener('statechange',function(){if(w.state==='installed'&&navigator.serviceWorker.controller)prompt(w)})});
-    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')reg.update().catch(function(){})});
+    if(reg.waiting&&navigator.serviceWorker.controller)queueSwPrompt(reg.waiting);
+    reg.addEventListener('updatefound',function(){var w=reg.installing;if(!w)return;w.addEventListener('statechange',function(){if(w.state==='installed'&&navigator.serviceWorker.controller)queueSwPrompt(w)})});
+    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&!isChantingActive())reg.update().catch(function(){})});
   }).catch(function(){});
 }
 })();

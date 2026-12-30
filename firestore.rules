@@ -81,7 +81,7 @@ service cloud.firestore {
           'ownerId', 'baseTarget', 'theme', 'showPhonetics', 'tapGuard',
           'vibBead', 'vibRound', 'wakeLock', 'chimeRound', 'chimeBlocks',
           'notify', 'gitaTarget', 'gitaCustomUrl', 'bookmark', 'altarItems',
-          'plansJson', 'dayTypesJson', 'holyJson', 'audioSpeedsJson',
+          'plansJson', 'dayTypesJson', 'holyJson', 'audioSpeedsJson', 'prefsJson',
           'mentors', 'recentListening', 'lastExport', 'backupSnooze', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
@@ -103,6 +103,7 @@ service cloud.firestore {
         && data.dayTypesJson is string && data.dayTypesJson.size() <= 10000
         && data.holyJson is string && data.holyJson.size() <= 30000
         && data.audioSpeedsJson is string && data.audioSpeedsJson.size() <= 2000
+        && (!('prefsJson' in data) || (data.prefsJson is string && data.prefsJson.size() <= 20000))
         && isValidMentors(data.mentors)
         && data.recentListening is list && data.recentListening.size() <= 8
         && data.lastExport is string && data.lastExport.size() <= 20
@@ -119,7 +120,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'date', 'morning', 'counter', 'rounds', 'carry', 'target',
           'override', 'sick', 'fastBroken', 'gita', 'bm', 'note', 'sankalpa',
-          'meals', 'altar', 'listen', 'updatedAt'
+          'meals', 'altar', 'listen', 'metaJson', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && isDateKey(data.date)
@@ -138,6 +139,7 @@ service cloud.firestore {
         && isValidMeals(data.meals)
         && data.altar is list && data.altar.size() <= 30
         && data.listen is list && data.listen.size() <= 40
+        && (!('metaJson' in data) || (data.metaJson is string && data.metaJson.size() <= 20000))
         && data.updatedAt is int && data.updatedAt > 0;
     }
 

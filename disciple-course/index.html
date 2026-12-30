@@ -92,11 +92,20 @@ ol.lin li{margin:2px 0}
 <script>
 
 var Cloud = window.SadhanaCloud || null;
-var tab = 'study', lessonId = 'l2', S = DC.blankState(), quizFilter = 'adaptive', quizList = [], quizIndex = 0, quizSelected = null, quizDone = false, quizSession = {correct:0,total:0}, flipped = false, cardPass = [], cardIndex = 0, termQuery = '', noteTimer, toastTimer, unsubDisciple = null;
+var DC_CP_KEY = 'dc_local_checkpoint_v1';
+var tab = 'study', lessonId = (location.hash && location.hash.slice(1)) || 'l2', S = DC.blankState(), quizFilter = 'adaptive', quizList = [], quizIndex = 0, quizSelected = null, quizDone = false, quizSession = {correct:0,total:0}, flipped = false, cardPass = [], cardIndex = 0, termQuery = '', noteTimer, toastTimer, unsubDisciple = null;
+
+try {
+  var _rawCp = localStorage.getItem(DC_CP_KEY);
+  if (_rawCp) S = DC.migrate(JSON.parse(_rawCp));
+  if (!location.hash && S.lastLessonId) lessonId = S.lastLessonId;
+} catch (e) {}
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]; }); }
 function toast(msg){ var el=$('toast'); el.textContent=msg; el.style.opacity='1'; clearTimeout(toastTimer); toastTimer=setTimeout(function(){ el.style.opacity='0'; }, 2200); }
+function saveLocalCp(){ try{ localStorage.setItem(DC_CP_KEY, JSON.stringify(S)); }catch(e){} }
+function clearLocalCp(){ try{ localStorage.removeItem(DC_CP_KEY); }catch(e){} }
 function setAuthUi(label){
   var b=$('authBtn'), u=Cloud && Cloud.currentUser;
   if(b) b.textContent = label || (u ? (u.displayName ? u.displayName.split(' ')[0] : 'Synced') : 'Sign in');
@@ -126,16 +135,18 @@ function ensureAuth(){
     return null;
   });
 }
-function save(){
-  return ensureAuth().then(function(u){
-    if(!u) return false;
-    setAuthUi('Syncing…');
-    return Cloud.saveDisciple(S.theme, S).then(function(){ setAuthUi(); return true; }).catch(function(err){
-      setAuthUi();
-      if(err && err.needsStandaloneBrowser) showAuthFallback('Open in your browser to sign in with Google.', err.standaloneUrl);
-      else toast('Could not sync right now.');
-      return false;
-    });
+function save(opts){
+  saveLocalCp();
+  if(!(Cloud && Cloud.currentUser)){
+    if(opts && opts.requireAuth) return ensureAuth().then(function(u){ return u ? save() : false; });
+    return Promise.resolve(false);
+  }
+  setAuthUi('Syncing…');
+  return Cloud.saveDisciple(S.theme, S, { silent: true }).then(function(){ setAuthUi(); return true; }).catch(function(err){
+    setAuthUi();
+    if(err && err.needsStandaloneBrowser) showAuthFallback('Open in your browser to sign in with Google.', err.standaloneUrl);
+    else toast('Saved locally · will sync when online.');
+    return false;
   });
 }
 function attachCloud(){
@@ -143,7 +154,6 @@ function attachCloud(){
   Cloud.watchAuth(function(user){
     if(unsubDisciple){ unsubDisciple(); unsubDisciple = null; }
     if(!user){
-      S = DC.blankState();
       setAuthUi('Sign in');
       render();
       return;
@@ -153,7 +163,15 @@ function attachCloud(){
     unsubDisciple = Cloud.subscribeDisciple(user, {
       onState: function(data){
         if(data && data.stateJson){
-          try{ S = DC.migrate(JSON.parse(data.stateJson)); }catch(e){}
+          try{
+            var remote = DC.migrate(JSON.parse(data.stateJson));
+            Object.keys(S.progress || {}).forEach(function(k){ if(S.progress[k] && !remote.progress[k]){ remote.progress[k]=true; if(S.progressDates && S.progressDates[k]) remote.progressDates[k]=S.progressDates[k]; } });
+            S = remote;
+            if(!location.hash && S.lastLessonId) lessonId = S.lastLessonId;
+            saveLocalCp();
+          }catch(e){}
+        } else if(Object.keys(S.progress || {}).length){
+          save();
         }
         setAuthUi();
         render();
@@ -174,7 +192,7 @@ function cycleTheme(){
   var order=['auto','day','dusk','oled'];
   S.theme=order[(order.indexOf(S.theme)+1)%order.length];
   applyTheme();
-  if(Cloud && Cloud.currentUser) save();
+  save();
 }
 function lessonIds(){ return COURSE.lessons.map(function(l){ return l.id; }); }
 function lessonById(id){ return COURSE.lessons.filter(function(l){ return l.id===id; })[0] || COURSE.lessons[1]; }
@@ -201,9 +219,10 @@ function renderStudy(){
   var html='';
   html+='<section class="card"><h2>Lesson checklist</h2>';
   COURSE.lessons.forEach(function(l){
-    html+='<label class="chk"><input type="checkbox" data-progress="'+esc(l.id)+'" '+(S.progress[l.id]?'checked':'')+'><span><b>'+esc(l.label)+'</b><div class="small">'+esc(COURSE.units[l.unit]||'')+'</div></span></label>';
+    var dt = S.progressDates && S.progressDates[l.id] ? ' · ✓ ' + S.progressDates[l.id] : '';
+    html+='<label class="chk"><input type="checkbox" data-progress="'+esc(l.id)+'" '+(S.progress[l.id]?'checked':'')+'><span><b>'+esc(l.label)+'</b><div class="small">'+esc(COURSE.units[l.unit]||'')+esc(dt)+'</div></span></label>';
   });
-  html+='<p class="small">Tick a lesson when you have finished it on the official course site. Progress syncs to your account across devices.</p></section>';
+  html+='<p class="small">Tick a lesson when you have finished it on the official course site. Confirmed completions appear automatically in Sadhana Japa.</p></section>';
 
   html+='<section class="card"><h2>Adaptive study queue</h2><p class="small">Needs Review and unreviewed topics stay at the top, starting with Unit One.</p>';
   (focus.length?focus:queue.slice(0,6)).forEach(function(t){
@@ -229,7 +248,7 @@ function renderStudy(){
   }
   html+='<h3>My takeaways</h3><p class="small">Write only in your own words. Do not paste course or book wording.</p><textarea id="noteBox" placeholder="What I understood...">'+esc(S.notes[lesson.id]||'')+'</textarea>';
   html+='<h3>Questions for Anjana &amp; Raj</h3><textarea id="anjanaBox" placeholder="Questions to ask my mentors...">'+esc(S.anjana[lesson.id]||'')+'</textarea>';
-  html+='<div class="row" style="margin-top:10px"><button class="btn p" type="button" id="copyMd">Copy for Obsidian</button><button class="btn" type="button" id="copyAllMd">Copy all lessons</button></div>';
+  html+='<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn p" type="button" id="sendToMentors">💬 Send to Mentor Hub</button><button class="btn" type="button" id="copyMd">Copy for Obsidian</button><button class="btn" type="button" id="copyAllMd">Copy all lessons</button></div>';
   html+='</section>';
   $('app').innerHTML=html;
 }
@@ -381,10 +400,30 @@ document.addEventListener('click', function(e){
   var t=e.target;
   if(t.id==='authBtn'){ if(Cloud && Cloud.currentUser){ tab='settings'; document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tab')==='settings'); }); render(); } else ensureAuth(); return; }
   if(t.id==='signInBtn'){ ensureAuth(); return; }
-  if(t.id==='signOutBtn'){ if(Cloud) Cloud.signOut().then(function(){ toast('Signed out.'); }); return; }
+  if(t.id==='signOutBtn'){ if(Cloud){ clearLocalCp(); Cloud.signOut().then(function(){ S=DC.blankState(); render(); toast('Signed out.'); }); } return; }
   if(t.id==='authFallbackClose'){ $('authFallback').classList.add('hide'); return; }
   if(t.id==='themeBtn'){ cycleTheme(); return; }
   if(t.id==='openCourse'){ window.open(COURSE.officialCourseUrl, '_blank', 'noopener'); return; }
+  if(t.id==='sendToMentors'){
+    var txt=(S.anjana[lessonId]||'').trim();
+    if(!txt){ toast('Write a question in the box first.'); return; }
+    var les=lessonById(lessonId);
+    ensureAuth().then(function(u){
+      if(!u) return;
+      var lines=txt.split(/\n+/).map(function(s){ return s.replace(/^[-•*\d.)\s]+/,'').trim(); }).filter(Boolean);
+      var today=new Date().toISOString().slice(0,10);
+      Promise.all(lines.map(function(line){
+        return Cloud.saveQuestion({
+          text: line.slice(0,500),
+          mentor: 'both',
+          done: false,
+          added: today,
+          metaJson: JSON.stringify({ status:'open', lessonRef: les.label, guidance:'', scriptureRef:'', application:'', revisitDate:'' })
+        });
+      })).then(function(){ toast('Sent '+lines.length+' question'+(lines.length===1?'':'s')+' to Mentor Hub 🙏'); }).catch(function(){ toast('Could not send right now.'); });
+    });
+    return;
+  }
   if(t.closest && t.closest('nav') && t.getAttribute('data-tab')){
     tab=t.getAttribute('data-tab');
     document.querySelectorAll('nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-tab')===tab); });
@@ -431,9 +470,9 @@ document.addEventListener('click', function(e){
 
 document.addEventListener('change', function(e){
   var t=e.target;
-  if(t.id==='lessonSel'){ lessonId=t.value; render(); return; }
+  if(t.id==='lessonSel'){ lessonId=t.value; S.lastLessonId=lessonId; saveLocalCp(); render(); return; }
   if(t.id==='quizFilter'){ quizFilter=t.value; startQuiz(); render(); return; }
-  if(t.hasAttribute('data-progress')){ DC.setProgress(S, t.getAttribute('data-progress'), t.checked); renderProgress(); save(); return; }
+  if(t.hasAttribute('data-progress')){ DC.setProgress(S, t.getAttribute('data-progress'), t.checked, new Date().toISOString().slice(0,10)); renderProgress(); save(); return; }
   if(t.id==='importFile' && t.files && t.files[0]){
     var reader=new FileReader();
     reader.onload=function(){ importFromString(String(reader.result||'')); };

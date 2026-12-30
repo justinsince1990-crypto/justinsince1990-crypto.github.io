@@ -243,17 +243,133 @@ test('Sadhana Japa: streak, theme, WhatsApp encoding, and Kartik preservation', 
   assert.equal(SL.seedHistory()['2026-11-17'].rounds, 14);
 });
 
-test('Disciple Course: state migration, progress, quiz review toggle, backup', () => {
+test('Disciple Course: v2 state migration, dated progress, quiz review toggle, backup', () => {
   const st = DC.blankState();
-  assert.equal(st.version, 1);
-  DC.setProgress(st, 'l2', true);
+  assert.equal(st.version, 2);
+  DC.setProgress(st, 'l2', true, '2026-12-30');
   const pStats = DC.progressStats(st, COURSE.lessons.map((l) => l.id));
   assert.equal(pStats.done, 1);
+  assert.equal(st.progressDates.l2, '2026-12-30');
+  assert.equal(st.lastLessonId, 'l2');
   DC.markReview(st, 'q1');
   assert.deepEqual(Array.from(st.quiz.marked), ['q1']);
   DC.unmarkReview(st, 'q1');
   assert.deepEqual(Array.from(st.quiz.marked), []);
   assert.equal(DC.importBackup(DC.exportBackup(st)).progress.l2, true);
+});
+
+function loadCompanionLogic() {
+  const code = fs.readFileSync(path.join(ROOT, 'sadhana-japa/companion-logic.js'), 'utf8');
+  const ctx = vm.createContext({ module: { exports: {} }, exports: {}, Date, Math, JSON, Object, Array, String });
+  vm.runInContext(code, ctx);
+  return ctx.module.exports;
+}
+
+const SC = loadCompanionLogic();
+
+test('Phase 2: Mentor Hub check-in status, 5-state guidance lifecycle & privacy-safe WhatsApp drafts', () => {
+  const profiles = SC.defaultMentorProfiles();
+  assert.equal(profiles.anjana.reportPrefs.reflections, false);
+  assert.equal(profiles.raj.reportPrefs.reflections, false);
+
+  // Sunday check-in for Anjana (day: 0); 2026-12-27 is Sunday, 2026-12-26 is Saturday
+  assert.equal(SC.mentorCheckInStatus(profiles.anjana, '2026-12-27').dueToday, true);
+  assert.equal(SC.mentorCheckInStatus(profiles.anjana, '2026-12-26').approaching, true);
+  profiles.anjana.lastConfirmedAt = '2026-12-27T18:05';
+  assert.equal(SC.mentorCheckInStatus(profiles.anjana, '2026-12-27').sentToday, true);
+
+  // 5-state question/guidance normalization & filtering
+  const q1 = {
+    id: 'q1', text: 'How to chant more attentively?', mentor: 'anjana', done: false, added: '2026-12-28',
+    metaJson: SC.serializeQuestionMeta({ status: 'applying', guidance: 'Hear each syllable clearly', application: 'Sit upright for first 4 rounds', revisitDate: '2026-12-30' }),
+  };
+  const q2 = { id: 'q2', text: 'Question for Raj', mentor: 'raj', done: false, added: '2026-12-29' };
+  const norm1 = SC.normalizeQuestion(q1);
+  assert.equal(norm1.status, 'applying');
+  assert.equal(norm1.guidance, 'Hear each syllable clearly');
+  assert.equal(SC.upcomingRevisits([q1, q2], '2026-12-30').length, 1);
+  assert.equal(SC.filterQuestions([q1, q2], 'anjana', 'applying', 'syllable').length, 1);
+
+  // Privacy-safe report: reflections EXCLUDED by default, included only when explicitly toggled
+  const st = SL.blankState('2026-12-30');
+  st.today.morning = 16;
+  st.today.note = 'SECRET_PERSONAL_REFLECTION';
+  st.today.sankalpa = 'SECRET_SANKALPA';
+  st.anjana = [q1, q2];
+  const draftDefault = SC.buildMentorReport('anjana', st, { progress: { l2: true }, progressDates: { l2: '2026-12-30' } }, { scope: 'daily' }, SL);
+  assert.ok(draftDefault.includes('Hare Krishna Anjana'));
+  assert.ok(draftDefault.includes('16/16 rounds'));
+  assert.ok(draftDefault.includes('Disciple Course: 1 lesson'));
+  assert.ok(!draftDefault.includes('SECRET_PERSONAL_REFLECTION'), 'Reflections must be excluded by default');
+  assert.ok(!draftDefault.includes('SECRET_SANKALPA'), 'Sankalpa must be excluded by default');
+
+  const draftWithRefl = SC.buildMentorReport('anjana', st, null, { scope: 'daily', prefsOverride: { reflections: true } }, SL);
+  assert.ok(draftWithRefl.includes('SECRET_PERSONAL_REFLECTION'));
+});
+
+test('Phase 3: Unified Scripture (never auto-marks read on link open), Reference Search, Backup Preview & Obsidian Exports', () => {
+  const books = SC.defaultScriptures();
+  const bg = books[0];
+  bg.loc = '2.47';
+  assert.equal(SC.scriptureUrl(bg), 'https://vedabase.io/en/library/bg/2/47/');
+  SC.recordScriptureOpened(bg);
+  assert.equal(bg.lastOpenedLoc, '2.47');
+  assert.equal(bg.lastConfirmedDate, '', 'Opening external link must NEVER mark study confirmed');
+  SC.confirmScriptureStudy(bg, '2026-12-30', '2.48', 'Steadiness in devotion');
+  assert.equal(bg.lastConfirmedDate, '2026-12-30');
+  assert.equal(bg.loc, '2.48');
+
+  const hits = SC.searchReferenceLibrary(
+    [{ id: 'guru', title: 'Sri Guru pranama' }],
+    [{ id: 'r1', category: 'Prabhupāda teaching', title: 'Chanting sincerely', body: 'Always remember Krishna' }],
+    [],
+    'krishna'
+  );
+  assert.equal(hits.length, 1);
+
+  const cur = SL.blankState('2026-12-30');
+  cur.history['2026-12-28'] = { rounds: 16, target: 16 };
+  const inc = SL.blankState('2026-12-30');
+  inc.history['2026-12-28'] = { rounds: 16, target: 16 };
+  inc.history['2026-12-29'] = { rounds: 16, target: 16 };
+  const backup = SC.buildVersionedBackup(inc);
+  assert.equal(backup.schemaVersion, 2);
+  assert.equal(backup.includesLocalAudio, false);
+  const preview = SC.parseAndPreviewBackup(JSON.stringify(backup), cur);
+  assert.equal(preview.ok, true);
+  assert.equal(preview.newDays, 1);
+  assert.equal(preview.overlapDays, 1);
+
+  const mdGuide = SC.buildObsidianExport('guidance', cur, null, SL);
+  assert.ok(mdGuide.startsWith('---\ntype: mentor-guidance'));
+  const mdScr = SC.buildObsidianExport('scripture', cur, null, SL);
+  assert.ok(mdScr.includes('[[Bhagavad-gītā As It Is]]'));
+});
+
+test('Phase 4 & 5: Local Intelligence (>=7d evidence guard), Quiet Hours, Remembrance Suppression & Quiet Diagnostics', () => {
+  const st = SL.blankState('2026-12-30');
+  // Insufficient history (<7 non-sick days) produces zero pattern insights
+  assert.equal(SC.generateLocalInsights(st.history, st.today, st.settings, SL).length, 0);
+
+  // Yesterday sick day produces gentle return observation
+  st.history['2026-12-29'] = { rounds: 4, target: 16, sick: true };
+  const ins = SC.generateLocalInsights(st.history, st.today, st.settings, SL);
+  assert.equal(ins.length, 1);
+  assert.ok(ins[0].title.includes('Gentle return'));
+
+  // Quiet hours & active chanting strictly suppress remembrance prompts
+  const np = { important: true, helpful: true, optional: true, quietStart: '21:30', quietEnd: '04:15' };
+  assert.equal(SC.isInQuietHours(22 * 60, np), true);
+  assert.equal(SC.isInQuietHours(3 * 60, np), true);
+  assert.equal(SC.isInQuietHours(10 * 60, np), false);
+  assert.equal(SC.pickRemembrancePrompt('2026-12-30', 10, np, [], true, ''), null, 'Suppressed while chanting');
+  assert.equal(SC.pickRemembrancePrompt('2026-12-30', 22, np, [], false, ''), null, 'Suppressed in quiet hours');
+  assert.ok(SC.pickRemembrancePrompt('2026-12-30', 10, np, [], false, '') !== null);
+
+  // Quiet diagnostics stays silent when everything is healthy
+  assert.equal(SC.runQuietDiagnostics({ syncState: 'ok', signedIn: true, notifEnabled: false, calStatus: { expired: false, expiringSoon: false }, backupDue: false, swUpdatePending: false }).length, 0);
+  // Surfaces actionable issue when notifications are denied while enabled
+  assert.equal(SC.runQuietDiagnostics({ syncState: 'ok', signedIn: true, notifEnabled: true, notifPermission: 'denied', calStatus: { expired: false, expiringSoon: false } }).length, 1);
 });
 
 test('Static syntax, SW cache isolation & privacy invariants across both apps', () => {
@@ -267,15 +383,21 @@ test('Static syntax, SW cache isolation & privacy invariants across both apps', 
       assert.doesNotThrow(() => new Function(code), `Syntax error in inline script of ${rel}`);
     }
   }
+  for (const jsRel of ['sadhana-japa/companion-logic.js', 'sadhana-japa/companion-ui.js', 'disciple-course/logic.js']) {
+    const code = fs.readFileSync(path.join(ROOT, jsRel), 'utf8');
+    assert.doesNotThrow(() => new Function(code), `Syntax error in ${jsRel}`);
+  }
 
   // Service workers must isolate their cache prefixes so they never wipe each other
   const sjSw = fs.readFileSync(path.join(ROOT, 'sadhana-japa/sw.js'), 'utf8');
   const dcSw = fs.readFileSync(path.join(ROOT, 'disciple-course/sw.js'), 'utf8');
   assert.ok(sjSw.includes("var PREFIX = 'sadhana-japa-'"));
+  assert.ok(sjSw.includes('./companion-logic.js'));
+  assert.ok(sjSw.includes('./companion-ui.js'));
   assert.ok(dcSw.includes("var PREFIX = 'disciple-course-'"));
 
   // No real hardcoded 10-digit phone numbers (ignoring standard 555 placeholder examples)
-  for (const rel of ['sadhana-japa/index.html', 'disciple-course/index.html', 'src/cloud-sync.js']) {
+  for (const rel of ['sadhana-japa/index.html', 'sadhana-japa/companion-logic.js', 'sadhana-japa/companion-ui.js', 'disciple-course/index.html', 'src/cloud-sync.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const matches = [...src.matchAll(/(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}/g)]
       .map((m) => m[0])

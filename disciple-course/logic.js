@@ -10,9 +10,12 @@
 
   function blankState() {
     return {
-      version: 1,
+      version: 2,
       theme: 'auto',
       progress: {},
+      progressDates: {},
+      lastLessonId: 'l2',
+      lastStudiedAt: null,
       ratings: {},
       quiz: {
         missed: [],
@@ -47,6 +50,12 @@
     }
     s.progress = asMap(raw.progress);
     Object.keys(s.progress).forEach(function (k) { s.progress[k] = !!s.progress[k]; });
+    s.progressDates = asMap(raw.progressDates);
+    Object.keys(s.progressDates).forEach(function (k) {
+      if (typeof s.progressDates[k] !== 'string') delete s.progressDates[k];
+    });
+    if (typeof raw.lastLessonId === 'string' && raw.lastLessonId) s.lastLessonId = raw.lastLessonId;
+    if (typeof raw.lastStudiedAt === 'string') s.lastStudiedAt = raw.lastStudiedAt;
     s.ratings = asMap(raw.ratings);
     Object.keys(s.ratings).forEach(function (k) {
       if (s.ratings[k] !== 'needs' && s.ratings[k] !== 'learning' && s.ratings[k] !== 'solid') delete s.ratings[k];
@@ -76,7 +85,7 @@
     Object.keys(s.anjana).forEach(function (k) {
       if (typeof s.anjana[k] !== 'string') s.anjana[k] = String(s.anjana[k] == null ? '' : s.anjana[k]);
     });
-    s.version = 1;
+    s.version = 2;
     return s;
   }
 
@@ -100,8 +109,17 @@
     return state;
   }
 
-  function setProgress(state, id, done) {
+  function setProgress(state, id, done, dateKeyStr) {
     state.progress[id] = !!done;
+    state.progressDates = state.progressDates || {};
+    if (done) {
+      var dk = dateKeyStr || new Date().toISOString().slice(0, 10);
+      state.progressDates[id] = dk;
+      state.lastLessonId = id;
+      state.lastStudiedAt = dk;
+    } else {
+      delete state.progressDates[id];
+    }
     return state;
   }
 

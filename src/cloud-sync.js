@@ -241,7 +241,7 @@ async function saveProfile(profile, opts) {
     dayTypesJson: String(profile.dayTypesJson || '{}').slice(0, 10000),
     holyJson: String(profile.holyJson || '[]').slice(0, 30000),
     audioSpeedsJson: String(profile.audioSpeedsJson || '{}').slice(0, 2000),
-    prefsJson: String(profile.prefsJson || '{}').slice(0, 20000),
+    prefsJson: String(profile.prefsJson || '{}').slice(0, 100000),
     mentors: {
       anjanaPhone: String((profile.mentors && profile.mentors.anjanaPhone) || '').slice(0, 30),
       rajPhone: String((profile.mentors && profile.mentors.rajPhone) || '').slice(0, 30),
@@ -318,8 +318,8 @@ async function deleteDailyLog(dateKey) {
   }
 }
 
-async function saveQuestion(q) {
-  const user = await ensureSignedIn();
+async function saveQuestion(q, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
   if (!user) return null;
   const id = q.id || `${user.uid}_q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const path = `mentorQuestions/${id}`;
@@ -329,6 +329,7 @@ async function saveQuestion(q) {
     mentor: ['anjana', 'raj', 'both'].includes(q.mentor) ? q.mentor : 'both',
     done: !!q.done,
     added: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(q.added || '') ? q.added : new Date().toISOString().slice(0, 10),
+    metaJson: String(q.metaJson || '{}').slice(0, 10000),
     updatedAt: Date.now(),
   };
   try {
@@ -368,8 +369,8 @@ function subscribeDisciple(user, handlers) {
   );
 }
 
-async function saveDisciple(theme, stateObj) {
-  const user = await ensureSignedIn();
+async function saveDisciple(theme, stateObj, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
   if (!user) return null;
   const path = `discipleProgress/${user.uid}`;
   const payload = {

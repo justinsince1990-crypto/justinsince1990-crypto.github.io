@@ -83,8 +83,8 @@
         },
         "prefsJson": {
           "type": "string",
-          "description": "Serialized adaptive planning, recovery, timezone, calendar metadata, handedness, and streaming audio preferences",
-          "maxLength": 20000
+          "description": "Serialized adaptive planning, recovery, timezone, calendar metadata, mentor hub profiles, scripture bookshelf, reference library, aspirations, weekly reviews, satsang/seva, journey archive, and notification preferences",
+          "maxLength": 100000
         },
         "mentors": {
           "type": "object",
@@ -213,6 +213,11 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
           "maxLength": 10
+        },
+        "metaJson": {
+          "type": "string",
+          "description": "Serialized 5-state lifecycle (open/asked/answered/applying/archived), pasted guidance, scripture/lesson reference, application notes, and revisit date",
+          "maxLength": 10000
         },
         "updatedAt": {
           "type": "integer"

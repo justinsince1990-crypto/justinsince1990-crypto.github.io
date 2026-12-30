@@ -301,7 +301,17 @@ details.card[open] summary::after{transform:rotate(180deg)}
 .state-tag.not_applicable{opacity:.75;font-style:italic}
 .blk.fixed-blk{border-left:3px solid var(--line)}
 .blk.adj-blk{border-color:var(--saf)}
-body.zen .ctx-row,body.zen #recoveryCard,body.zen #adaptiveCard,body.zen #morningRecog,body.zen #tomorrowCard{display:none!important}
+body.zen .ctx-row,body.zen #recoveryCard,body.zen #adaptiveCard,body.zen #morningRecog,body.zen #tomorrowCard,body.zen #remembranceCard,body.zen #insightsToday,body.zen #dcTodayStrip,body.zen #mentorTodayCue,body.zen .qcap-fab{display:none!important}
+/* Minimal Practice Mode: focus Today on Chant · Read · Hear · Reflect */
+body.minimal-mode #holyBanner,body.minimal-mode #recoveryCard,body.minimal-mode #adaptiveCard,body.minimal-mode #dayCards,body.minimal-mode #mealsCard,body.minimal-mode #altarCard,body.minimal-mode #tomorrowCard,body.minimal-mode #remembranceCard,body.minimal-mode #insightsToday,body.minimal-mode #mentorTodayCue,body.minimal-mode #verseCard{display:none!important}
+.more-sub{display:flex;gap:5px;overflow-x:auto;padding:2px 0 8px;margin-bottom:4px;scrollbar-width:none}
+.more-sub::-webkit-scrollbar{display:none}
+.more-sub button{flex:1;white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:999px;padding:7px 11px;font-size:12.5px;min-height:36px}
+.more-sub button.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
+.qcap-fab{position:fixed;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:8;border:1px solid var(--saf);background:var(--saf);color:var(--onSaf);border-radius:999px;padding:10px 15px;font-size:14px;font-weight:650;box-shadow:var(--shadow);min-height:44px}
+body.has-mini .qcap-fab{bottom:calc(138px + env(safe-area-inset-bottom))}
+.dtype-btn.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
+
 
 /* Persistent Mini Audio Player */
 .mini-player{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(68px + env(safe-area-inset-bottom));width:min(calc(100vw - 20px),540px);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px 10px;box-shadow:var(--shadow);z-index:8;display:flex;align-items:center;gap:8px}
@@ -347,6 +357,13 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     <div class="row" style="margin:8px 0 0;justify-content:flex-start"><a class="btn xs p" id="authOpenLink" href="#" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a><button class="btn xs" id="authFallbackClose" type="button">Dismiss</button></div>
   </div>
 
+  <div id="moreSubNav" class="more-sub hide" role="tablist" aria-label="More sections">
+    <button type="button" data-more="holy">🪔 Holy Days</button>
+    <button type="button" data-more="plan">🗓 Plan &amp; Alerts</button>
+    <button type="button" data-more="satsang">🤝 Satsang &amp; Seva</button>
+    <button type="button" data-more="set">⚙️ Settings</button>
+  </div>
+
   <section id="v-japa">
     <div id="zenBar" class="zen-bar">
       <div class="small" id="zenInfo" style="font-weight:600;color:var(--saf2);font-size:15px"></div>
@@ -364,13 +381,20 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
         <button type="button" data-ctx="evening">Eve</button>
         <button type="button" data-ctx="night">Night</button>
       </div>
-      <button type="button" class="dtype-btn" id="dayTypeBtn" aria-label="Change today’s day type">Day: Regular ▾</button>
+      <div style="display:flex;gap:5px;align-items:center">
+        <button type="button" class="dtype-btn" id="minimalBtn" aria-label="Toggle minimal practice mode">🍃 Minimal</button>
+        <button type="button" class="dtype-btn" id="dayTypeBtn" aria-label="Change today’s day type">Day: Regular ▾</button>
+      </div>
     </div>
     <div id="holyBanner" class="banner hide"></div>
     <div id="makeup" class="note hide"></div>
     <div id="sickNote" class="note sicknote hide"></div>
     <div id="recoveryCard" class="soft-card hide"></div>
     <div id="adaptiveCard" class="soft-card hide"></div>
+    <div id="remembranceCard" class="soft-card hide"></div>
+    <div id="insightsToday" class="hide"></div>
+    <div id="dcTodayStrip" class="soft-card small hide"></div>
+    <div id="mentorTodayCue" class="soft-card hide"></div>
     <div id="dayCards"></div>
 
     <div class="card hero">
@@ -420,7 +444,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 
     <details class="card" id="gitaCard" open>
       <summary><span>📖 Scripture &amp; reflection</span><span class="state-tag" id="gitaStateTag">Not recorded</span></summary>
-      <div class="row" style="margin:8px 0 0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Gītā study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
+      <div class="row" style="margin:8px 0 0"><label class="chk" style="flex:1"><input type="checkbox" id="gitaChk"> Scripture study today</label><a class="btn s p" id="openGita" target="_blank" rel="noopener" href="https://vedabase.io/en/library/bg/">📖 Open Gītā</a></div>
       <div class="row" style="margin:6px 0 0;justify-content:flex-start;gap:6px"><button type="button" class="btn xs" id="gitaStateCycle">Status: Not recorded</button></div>
       <div class="row" style="margin:8px 0 0"><input type="text" id="bookmark" inputmode="decimal" placeholder="Chapter.verse, e.g. 2.47" style="flex:1"><button class="btn s" id="bmSave" type="button">Save</button></div>
       <div class="small" id="lastRead" style="margin-top:6px"></div>
@@ -459,7 +483,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <div id="tomorrowBody" style="margin-top:8px"></div>
     </details>
 
-    <div class="card"><div class="verse" id="verse"></div></div>
+    <div class="card" id="verseCard"><div class="verse" id="verse"></div></div>
 
     <div class="row" id="todayBtns" style="justify-content:center;flex-wrap:wrap">
       <button class="btn s sickbtn" id="sickBtn" type="button">🤒 Sick / rest day</button>
@@ -467,6 +491,10 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <button class="btn s" id="editToday" type="button">Edit today’s numbers</button>
     </div>
   </section>
+
+  <section id="v-mentors" class="hide"></section>
+
+  <section id="v-satsang" class="hide"><div id="satsangContent"></div></section>
 
   <section id="v-plan" class="hide">
     <div class="card">
@@ -481,9 +509,10 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     <div id="planAdaptBanner" class="soft-card hide"></div>
     <div id="planList"></div>
     <div class="small" style="margin:10px 4px">Edit times, round allocations, and protected (fixed) windows in Settings.</div>
+    <div class="card" id="notifIntelCard"></div>
     <div class="card">
-      <b>Reminders</b>
-      <p class="small">Block reminders: a notification at each block’s start time. Phones only deliver these reliably while the app is open or recently used, so keep your real alarms in the Clock app. The app can’t set phone alarms.</p>
+      <b>Browser block reminders</b>
+      <p class="small">Phones only deliver web notifications reliably while the app is open or recently used, so keep Google Calendar or your Clock app as the reliable fallback for wake-up and important timings.</p>
       <button class="btn" id="notifBtn" type="button">Turn on block reminders</button>
       <div class="small" id="notifState" style="margin-top:6px"></div>
     </div>
@@ -498,6 +527,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 
   <section id="v-hist" class="hide">
     <div class="card" id="streakBox"></div>
+    <div class="card hide" id="insightsHist"></div>
     <div class="card" id="trendCard">
       <div class="card-hd"><b>Last 14 days</b><span class="small" id="trendSub"></span></div>
       <div class="trend-wrap">
@@ -508,57 +538,43 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <div class="card-hd"><b>Last 30 days</b><span class="small">Tap a square to inspect</span></div>
       <div class="heat" id="heat"></div>
       <div class="legend">
-        <span><i style="background:rgba(154,168,208,.18)"></i>None</span>
+        <span><i style="background:rgba(154,168,208,.18)"></i>Unrecorded</span>
         <span><i style="background:rgba(244,163,64,.55)"></i>Partial</span>
-        <span><i style="background:var(--gold)"></i>Full</span>
-        <span><i style="background:var(--sick-bg);border:1px solid var(--sick-line)"></i>Sick</span>
+        <span><i style="background:var(--gold)"></i>Target</span>
+        <span><i style="background:var(--sick-bg);border:1px solid var(--sick-line)"></i>Rest</span>
       </div>
       <div class="hdetail hide" id="heatDetail"></div>
     </div>
-    <div class="card">
-      <div class="card-hd"><b>Milestones</b><span class="pill" id="badgeCount"></span></div>
+    <div class="card hide" id="milestonesCard">
+      <div class="card-hd"><b>Milestones (optional)</b><span class="pill" id="badgeCount"></span></div>
       <div class="badges" id="badges"></div>
+    </div>
+    <div class="row" style="margin:4px 0 8px;justify-content:flex-end">
+      <button type="button" class="btn xs" id="histMilestonesToggle">Show streaks &amp; milestones</button>
     </div>
     <div class="row"><button class="btn s" id="calPrev" type="button" aria-label="Previous month">‹</button><b id="calTitle"></b><button class="btn s" id="calNext" type="button" aria-label="Next month">›</button></div>
     <div class="cal" id="cal"></div>
     <div class="small" id="calSum" style="margin-top:8px"></div>
-    <div class="small" style="margin-top:4px">Tap a day to correct it, mark a sick day, or log listening. 🤒 sick day · 🎧 listening logged.</div>
+    <div class="small" style="margin-top:4px">Tap a day to correct it, mark a rest day, or log listening. 🤒 rest day · 🎧 listening logged.</div>
     <div class="row" style="margin-top:10px;justify-content:flex-start;flex-wrap:wrap;gap:6px">
       <button class="btn s" id="copyWeek" type="button">Copy 7-day summary</button>
       <button class="btn s" id="waWeek" type="button">💬 Weekly WhatsApp</button>
       <button class="btn s" id="mdMonth" type="button">Export month (.md)</button>
     </div>
+    <div class="card" id="unifiedHistCard"></div>
+    <div class="card" id="weeklyReviewCard"></div>
+    <div class="card" id="aspirationsCard"></div>
     <div class="card" id="journalCard">
       <div class="card-hd"><b>Journal &amp; reflections</b><span class="pill" id="journalCount">0</span></div>
       <input type="text" id="journalSearch" placeholder="Search sankalpa, notes, or Gītā verses…" style="margin-bottom:8px">
       <div id="journalList"></div>
     </div>
+    <div class="card" id="journeyCard"></div>
     <div class="card" id="monthTotals"></div>
   </section>
 
   <section id="v-guide" class="hide">
-    <div class="card">
-      <div class="card-hd"><b>Mentor Questions · Anjana &amp; Raj</b><span class="pill" id="qCount">0 open</span></div>
-      <div class="small">Questions for your mentors, synced across devices and ready to send on WhatsApp.</div>
-      <div class="row" style="gap:6px">
-        <input type="text" id="qNew" placeholder="Add a question" style="flex:1">
-        <select id="qMentor" aria-label="Mentor" style="width:auto;min-width:94px">
-          <option value="both">Both</option>
-          <option value="anjana">Anjana</option>
-          <option value="raj">Raj</option>
-        </select>
-        <button class="btn s" id="qAdd" type="button">Add</button>
-      </div>
-      <div class="row" style="margin:6px 0 8px;justify-content:space-between;flex-wrap:wrap;gap:6px">
-        <div class="gctrl-left" id="qFilter">
-          <button type="button" class="chip on" data-qf="all">All</button>
-          <button type="button" class="chip" data-qf="anjana">Anjana</button>
-          <button type="button" class="chip" data-qf="raj">Raj</button>
-        </div>
-        <button class="btn xs p" id="waQs" type="button">💬 Send open on WhatsApp</button>
-      </div>
-      <div id="qList"></div>
-    </div>
+    <div class="card" id="scriptureCard"></div>
     <div class="card" id="dcCard">
       <b>ISKCON Disciple Course</b>
       <div class="small" style="margin-top:4px">Review notes, flashcards, and quizzes offline in your Study Companion, or open the official course site.</div>
@@ -567,6 +583,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
         <a class="btn s" id="openDC" target="_blank" rel="noopener" href="https://iskconcongregation.com/courses/iskcon-disciple-course-online/">🎓 Official Site ↗</a>
       </div>
     </div>
+    <div class="card" id="refLibCard"></div>
     <div class="gctrl">
       <div class="gctrl-left" id="guideFilter">
         <button type="button" class="chip on" data-gf="all">All prayers (12)</button>
@@ -663,6 +680,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
   </section>
 
   <section id="v-set" class="hide">
+    <div class="card hide" id="diagCard"></div>
     <div class="card">
       <b>Account &amp; sync</b>
       <div class="small" id="sAcctStatus" style="margin-top:4px">Sign in with Google to save and sync your sadhana across devices.</div>
@@ -701,7 +719,9 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     <div class="card">
       <b>Look &amp; Gītā</b>
       <label class="f"><span>Theme</span><select id="sTheme"><option value="auto">Auto (Daylight 7 AM, Dusk 5 PM, OLED black 9 PM)</option><option value="day">Warm Daylight</option><option value="dusk">Dusk</option><option value="oled">OLED Pitch Black (red/amber, low glare)</option></select></label>
-      <label class="chk"><input type="checkbox" id="sPhonetics"> Show pronunciation phonetics in Guide</label>
+      <label class="chk"><input type="checkbox" id="sMinimalMode"> Minimal practice mode (Chant · Read · Hear · Reflect)</label>
+      <label class="chk"><input type="checkbox" id="sShowMilestones"> Show streaks &amp; milestones in History (optional)</label>
+      <label class="chk"><input type="checkbox" id="sPhonetics"> Show pronunciation phonetics in Study</label>
       <label class="f"><span>“Open Gītā” goes to</span><select id="sGita"><option value="vedabase">Vedabase at my bookmark</option><option value="readera">ReadEra app</option><option value="custom">Custom link</option></select></label>
       <label class="f" id="sGitaUrlWrap"><span>Custom link ({ch} and {v} are filled from your bookmark)</span><input type="text" id="sGitaUrl" placeholder="https://…/{ch}/{v}/"></label>
     </div>
@@ -737,7 +757,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     </div>
     <details class="card">
       <summary>Calendar export (advanced)</summary>
-      <p class="small">Schedule bot already keeps your practice calendar, so only use these if you need a block that isn’t there yet. The app can’t set phone alarms.</p>
+      <p class="small">Google Calendar events are the most reliable background alert on Android. The app can’t set phone alarms directly.</p>
       <div class="seg" id="calSeg" style="margin:8px 0"></div>
       <div id="calLinks"></div>
       <p class="small">The .ics file has every weekday and weekend block as weekly events with reminders, plus upcoming special days.</p>
@@ -748,12 +768,22 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <p class="small">Your sadhana history lives in the cloud. Only a tiny active-round safety checkpoint (&lt; 2 KB) stays on your phone. Prayer audio can be streamed via link (0 KB on phone) or kept locally. <span id="auUsage"></span> <span id="devStoreEst"></span></p>
       <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn s" id="clearLocalStorageBtn" type="button">🧹 Clear local audio &amp; caches</button></div>
     </div>
+    <div class="card" id="obsidianCard">
+      <b>📝 Obsidian Bhakti Study Exports</b>
+      <p class="small">Export clean Markdown files with YAML frontmatter and <code>[[wikilinks]]</code> for your existing vault. Never overwrites existing notes.</p>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn s" type="button" data-obs="daily">📅 Month history (.md)</button>
+        <button class="btn s" type="button" data-obs="weekly">🪷 Weekly &amp; review (.md)</button>
+        <button class="btn s" type="button" data-obs="guidance">🙏 Mentor guidance (.md)</button>
+        <button class="btn s" type="button" data-obs="scripture">📖 Scripture study (.md)</button>
+      </div>
+    </div>
     <div class="card">
-      <b>Backup</b>
-      <p class="small">JSON backups include your rounds, notes, and settings, but not local audio files.</p>
+      <b>Backup (versioned JSON)</b>
+      <p class="small">Versioned JSON backups include your rounds, notes, guidance, and settings—never local on-device prayer audio. Imports show a preview first.</p>
       <div class="row"><button class="btn" id="expBtn" type="button">Export backup file</button><button class="btn" id="expCopy" type="button">Copy JSON</button></div>
       <label class="f"><span>Import: paste backup JSON or pick a file</span><textarea id="impText"></textarea></label>
-      <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn" type="button">Import</button></div>
+      <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn" type="button">Preview &amp; Import</button></div>
     </div>
     <div class="card">
       <b>Counter</b>
@@ -765,8 +795,10 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
   <footer>Hare Krishna</footer>
 </div>
 
+<button type="button" class="qcap-fab" id="quickCapBtn" aria-label="Quick capture">+ Capture</button>
+
 <div class="mini-player hide" id="miniPlayer" role="region" aria-label="Prayer audio player">
-  <div class="mp-meta" id="mpJump" title="Open prayer in Guide">
+  <div class="mp-meta" id="mpJump" title="Open prayer in Study">
     <div class="mp-title" id="mpTitle"></div>
     <div class="mp-time" id="mpTime">0:00</div>
   </div>
@@ -781,27 +813,23 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 <nav aria-label="Primary navigation"><div class="in">
   <button data-v="japa" type="button" class="on">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="11" r="7" stroke-dasharray="1.8 3.7"/><path d="M12 18l-2 3.2h4L12 18z"/></svg>
-    <span>Japa</span>
+    <span>Today</span>
   </button>
-  <button data-v="plan" type="button">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-    <span>Plan</span>
-  </button>
-  <button data-v="holy" type="button">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c1.8 2.4 2.8 4 2.8 5.5a2.8 2.8 0 0 1-5.6 0c0-1.5 1-3.1 2.8-5.5z"/><path d="M4.5 14h15c-.8 3.2-3.6 5.5-7.5 5.5S5.3 17.2 4.5 14z"/></svg>
-    <span>Holy days</span>
+  <button data-v="guide" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v16H6.5A2.5 2.5 0 0 0 4 22V6.5zM20 6.5A2.5 2.5 0 0 0 17.5 4H12v16h5.5A2.5 2.5 0 0 1 20 22V6.5z"/></svg>
+    <span>Study</span>
   </button>
   <button data-v="hist" type="button">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17M8 14l2.5 2.5L16 12"/></svg>
     <span>History</span>
   </button>
-  <button data-v="guide" type="button">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v16H6.5A2.5 2.5 0 0 0 4 22V6.5zM20 6.5A2.5 2.5 0 0 0 17.5 4H12v16h5.5A2.5 2.5 0 0 1 20 22V6.5z"/></svg>
-    <span>Guide</span>
+  <button data-v="mentors" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c-2.5 3-4.5 5.5-4.5 8.5a4.5 4.5 0 0 0 9 0c0-3-2-5.5-4.5-8.5z"/><path d="M6 20c1.5-2 3.8-3 6-3s4.5 1 6 3"/></svg>
+    <span>Mentors</span>
   </button>
   <button data-v="set" type="button">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg>
-    <span>Settings</span>
+    <span>More</span>
   </button>
 </div></nav>
 
@@ -811,6 +839,8 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 <button class="upd hide" id="updBar" type="button">Updated, tap to refresh</button>
 
 <script src="../shared/cloud-sync.js"></script>
+<script src="./companion-logic.js"></script>
+<script src="./companion-ui.js"></script>
 <script>
 /* Sadhana Japa core logic: pure functions, testable in node */
 var SL = (function () {
@@ -1939,10 +1969,12 @@ const GITA_VERSES = [[2,7],[2,12],[2,13],[2,14],[2,20],[2,22],[2,23],[2,27],[2,4
 'use strict';
 var $=function(id){return document.getElementById(id)};
 var Cloud=window.SadhanaCloud||null;
+var Companion=window.SadhanaCompanion||null;
 var LOCAL_CP_KEY='sj_local_checkpoint_v1';
-var S, activeView='japa', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
+var AUDIO_POS_KEY='sj_audio_pos_v1';
+var S, discipleState=null, activeView='japa', lastMoreView='set', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
 var selectedHistDate=null, guideFilterMode='all', qFilterMode='all', journalQuery='', auHaveIds={}, activeAudio=null;
-var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, syncState='out', seededUid=null, beadFlushTimer=null;
+var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, unsubDisciple=null, syncState='out', seededUid=null, beadFlushTimer=null;
 var pendingSwWorker=null, lastAppliedCtx=null, guestDirty=false, localDirtyAt=0;
 var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var MONTHS_L=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -1971,6 +2003,20 @@ function flushPendingSwPrompt(){
   var w=pendingSwWorker;
   bar.classList.remove('hide');
   bar.onclick=function(){bar.textContent='Updating…';window.__sjSwAsked=true;w.postMessage('skipWaiting')};
+}
+function loadLocalDiscipleFallback(){
+  try{var raw=localStorage.getItem('dc_local_checkpoint_v1');if(!raw)return null;var cp=JSON.parse(raw);return (cp&&cp.state)?cp.state:null}catch(e){return null}
+}
+function loadAudioPosMap(){
+  try{var raw=localStorage.getItem(AUDIO_POS_KEY);return raw?JSON.parse(raw):{}}catch(e){return {}}
+}
+function saveAudioPos(id,sec){
+  try{
+    var m=loadAudioPosMap();
+    if(sec>3)m[id]=Math.floor(sec);
+    else delete m[id];
+    localStorage.setItem(AUDIO_POS_KEY,JSON.stringify(m));
+  }catch(e){}
 }
 
 /* ---------- Minimal Local Checkpoint (< 2 KB) for Instant Bead & Guest Safety ---------- */
@@ -2015,6 +2061,7 @@ function initState(){
   if(!S.holy)S.holy=BUNDLED_HOLY.slice();
   if(!S.settings.plans)S.settings.plans=SL.defaultPlans();
   if(!S.settings.dayTypes)S.settings.dayTypes={};
+  if(!discipleState)discipleState=loadLocalDiscipleFallback();
   var cp=readLocalCheckpoint();
   if(cp){
     if(cp.timeZone)S.settings.timeZone=cp.timeZone;
@@ -2028,6 +2075,7 @@ function initState(){
       if(cp.uid==='guest'&&(S.today.counter>0||S.today.morning>0||S.today.note||S.today.sankalpa||(S.today.listen&&S.today.listen.length)))guestDirty=true;
     }
   }
+  if(Companion)Companion.ensureSettingsDefaults();
 }
 function setSyncUi(state,label){
   syncState=state;
@@ -2089,7 +2137,20 @@ function profilePayload(){
     recoveryPlan:st.recoveryPlan||null,
     ekadashiExtraRounds:st.ekadashiExtraRounds||0,
     dashboardOverride:st.dashboardOverride||'auto',
-    audioLinks:st.audioLinks||{}
+    audioLinks:st.audioLinks||{},
+    mentorProfiles:st.mentorProfiles||null,
+    scriptures:st.scriptures||null,
+    refLibrary:(st.refLibrary||[]).slice(0,80),
+    weeklyReviews:(st.weeklyReviews||[]).slice(0,26),
+    aspirations:(st.aspirations||[]).slice(0,40),
+    satsangLog:(st.satsangLog||[]).slice(0,80),
+    journeyArchive:(st.journeyArchive||[]).slice(0,60),
+    privateReflections:(st.privateReflections||[]).slice(0,80),
+    notifPrefs:st.notifPrefs||null,
+    dismissedInsights:st.dismissedInsights||{},
+    minimalMode:!!st.minimalMode,
+    showMilestones:!!st.showMilestones,
+    remembranceDismissed:st.remembranceDismissed||''
   };
   return {
     baseTarget:st.baseTarget,theme:st.theme,showPhonetics:st.showPhonetics!==false,tapGuard:!!st.tapGuard,
@@ -2183,18 +2244,18 @@ function removeDayCloud(k){
   return Cloud.deleteDailyLog(k).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
 function persistQuestion(q){
-  return ensureAuth().then(function(u){
-    if(!u)return null;
-    setSyncUi('busy');
-    return Cloud.saveQuestion(q).then(function(saved){setSyncUi(navigator.onLine?'ok':'off');return saved}).catch(function(e){handleCloudErr(e);return null});
-  });
+  if(!q.id)q.id='q_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,6);
+  var idx=(S.anjana||[]).findIndex(function(x){return x&&x.id===q.id});
+  if(idx>=0)S.anjana[idx]=q;else S.anjana.push(q);
+  if(!(Cloud&&Cloud.currentUser))return Promise.resolve(q);
+  setSyncUi('busy');
+  return Cloud.saveQuestion(q,{silent:true}).then(function(saved){setSyncUi(navigator.onLine?'ok':'off');return saved||q}).catch(function(e){handleCloudErr(e);return q});
 }
 function removeQuestionCloud(id){
-  return ensureAuth().then(function(u){
-    if(!u)return false;
-    setSyncUi('busy');
-    return Cloud.deleteQuestion(id).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
-  });
+  S.anjana=(S.anjana||[]).filter(function(x){return !x||x.id!==id});
+  if(!(Cloud&&Cloud.currentUser))return Promise.resolve(true);
+  setSyncUi('busy');
+  return Cloud.deleteQuestion(id).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
 function applyCloudProfile(data){
   if(!data)return;
@@ -2233,8 +2294,22 @@ function applyCloudProfile(data){
       if(typeof pf.ekadashiExtraRounds==='number')st.ekadashiExtraRounds=pf.ekadashiExtraRounds;
       if(pf.dashboardOverride)st.dashboardOverride=pf.dashboardOverride;
       if(pf.audioLinks&&typeof pf.audioLinks==='object')st.audioLinks=pf.audioLinks;
+      if(pf.mentorProfiles&&typeof pf.mentorProfiles==='object')st.mentorProfiles=pf.mentorProfiles;
+      if(Array.isArray(pf.scriptures)&&pf.scriptures.length)st.scriptures=pf.scriptures;
+      if(Array.isArray(pf.refLibrary))st.refLibrary=pf.refLibrary;
+      if(Array.isArray(pf.weeklyReviews))st.weeklyReviews=pf.weeklyReviews;
+      if(Array.isArray(pf.aspirations)&&pf.aspirations.length)st.aspirations=pf.aspirations;
+      if(Array.isArray(pf.satsangLog))st.satsangLog=pf.satsangLog;
+      if(Array.isArray(pf.journeyArchive))st.journeyArchive=pf.journeyArchive;
+      if(Array.isArray(pf.privateReflections))st.privateReflections=pf.privateReflections;
+      if(pf.notifPrefs&&typeof pf.notifPrefs==='object')st.notifPrefs=pf.notifPrefs;
+      if(pf.dismissedInsights&&typeof pf.dismissedInsights==='object')st.dismissedInsights=pf.dismissedInsights;
+      if(typeof pf.minimalMode==='boolean')st.minimalMode=pf.minimalMode;
+      if(typeof pf.showMilestones==='boolean')st.showMilestones=pf.showMilestones;
+      if(typeof pf.remembranceDismissed==='string')st.remembranceDismissed=pf.remembranceDismissed;
     }
   }catch(e){}
+  if(Companion)Companion.ensureSettingsDefaults();
   SL.syncTodayCarry(S);
 }
 function parseMetaJson(str){
@@ -2304,6 +2379,7 @@ function seedNewCloudAccount(uid){
   SL.migrate(seedState);
   if(keepToday)seedState.today=keepToday;
   S=seedState;if(!S.holy)S.holy=BUNDLED_HOLY.slice();
+  if(Companion)Companion.ensureSettingsDefaults();
   var tasks=[Cloud.saveProfile(profilePayload(),{silent:true})];
   if(keepToday)tasks.push(Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date),{silent:true}));
   Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k),{silent:true}))});
@@ -2313,8 +2389,10 @@ function attachCloud(){
   if(!Cloud)return;
   Cloud.watchAuth(function(user){
     if(unsubCloud){unsubCloud();unsubCloud=null}
+    if(unsubDisciple){unsubDisciple();unsubDisciple=null}
     if(!user){
       seededUid=null;
+      discipleState=loadLocalDiscipleFallback();
       initState();
       setSyncUi('out','Sign in');
       renderAll();
@@ -2343,10 +2421,24 @@ function attachCloud(){
       },
       onQuestions:function(qs){
         S.anjana=qs||[];
+        if(activeView==='mentors'&&Companion)Companion.renderMentors();
         if(activeView==='guide')renderGuide();
+        if(activeView==='japa'&&Companion)Companion.renderTodayExtras();
       },
       onError:function(err){handleCloudErr(err)}
     });
+    if(Cloud.subscribeDisciple){
+      unsubDisciple=Cloud.subscribeDisciple(user,{
+        onData:function(d){
+          if(d&&d.stateJson){try{discipleState=JSON.parse(d.stateJson)}catch(e){}}
+          if(activeView==='guide'&&Companion)Companion.renderStudyExtras();
+          if(activeView==='japa'&&Companion)Companion.renderTodayExtras();
+          if(activeView==='hist'&&Companion)Companion.renderHistoryExtras();
+          if(activeView==='mentors'&&Companion)Companion.renderMentors();
+        },
+        onError:function(){}
+      });
+    }
   });
   window.addEventListener('online',function(){if(Cloud.currentUser){setSyncUi('ok');if(localDirtyAt>0)persistDay(S.today.date)}});
   window.addEventListener('offline',function(){if(Cloud.currentUser)setSyncUi('off')});
@@ -2547,6 +2639,7 @@ function renderJapa(){
   if(document.activeElement!==$('studyNote'))$('studyNote').value=t.note||'';
   $('lastRead').textContent=S.bookmark?'Last read: BG '+S.bookmark:'No bookmark yet';
   renderContextBar();renderMorningRecog();renderRecoveryCard();renderAdaptiveCard();renderNext();renderBanner();renderToday4();renderDayCards();renderAltar();renderVerse();renderListenToday();renderSickNote();renderTomorrowCard();
+  if(Companion)Companion.renderTodayExtras();
 }
 function renderToday4(){
   var t=S.today,left=t.target-SL.totalRounds(t),base=S.settings.baseTarget;
@@ -2576,6 +2669,7 @@ function setZen(on){
   document.body.classList.toggle('zen',!!on);
   if(!on){document.body.classList.remove('dim');var db=$('zenDimBtn');if(db){db.setAttribute('aria-pressed','false');db.classList.remove('p')}}
   if(on){requestWake();window.scrollTo(0,0)}
+  if(Companion)Companion.syncQuickCapVisibility();
 }
 function spawnRipple(ev){
   if(REDUCED_MOTION||!ev||ev.clientX==null)return;
@@ -2642,14 +2736,24 @@ function auEnsureDocks(){
       '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px"><button type="button" class="btn xs auloop" aria-pressed="false">↻ Loop</button><span class="auspeeds">'+auSpeedsHtml(savedSp)+'</span><button type="button" class="btn xs aureplace">Replace</button><button type="button" class="btn xs auremove">Remove</button></div></div>';
     card.appendChild(d);
     var audio=d.querySelector('audio'),seek=d.querySelector('.auseek'),play=d.querySelector('.auplay'),time=d.querySelector('.autime'),loop=d.querySelector('.auloop');
+    var lastPosSave=0;
     audio.playbackRate=savedSp;
     function tick(){
       var dur=audio.duration;
       if(isFinite(dur)&&dur>0){seek.value=String(Math.round(1000*audio.currentTime/dur));time.textContent=SL.fmtClock(audio.currentTime)+' / '+SL.fmtClock(dur)}
       else time.textContent=SL.fmtClock(audio.currentTime);
+      var now=Date.now();
+      if(now-lastPosSave>4000&&audio.currentTime>0){lastPosSave=now;saveAudioPos(p.id,audio.currentTime)}
       if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
     }
-    audio.addEventListener('timeupdate',tick);audio.addEventListener('loadedmetadata',tick);audio.addEventListener('durationchange',tick);
+    audio.addEventListener('timeupdate',tick);
+    audio.addEventListener('loadedmetadata',function(){
+      var savedPos=loadAudioPosMap()[p.id];
+      if(savedPos&&isFinite(audio.duration)&&savedPos<audio.duration-3){try{audio.currentTime=savedPos}catch(e){}}
+      tick();
+    });
+    audio.addEventListener('durationchange',tick);
+    audio.addEventListener('error',function(){toast('Local recording unavailable on this device. Re-attach or use a stream link.')});
     audio.addEventListener('play',function(){
       play.textContent='❚❚';play.setAttribute('aria-label','Pause');play.classList.add('on');
       document.querySelectorAll('#v-guide audio').forEach(function(o){if(o!==audio)o.pause()});
@@ -2658,9 +2762,10 @@ function auEnsureDocks(){
     });
     audio.addEventListener('pause',function(){
       play.textContent='▶';play.setAttribute('aria-label','Play');play.classList.remove('on');
+      saveAudioPos(p.id,audio.currentTime);
       if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer();
     });
-    audio.addEventListener('ended',function(){if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer()});
+    audio.addEventListener('ended',function(){saveAudioPos(p.id,0);if(activeAudio&&activeAudio.audio===audio)syncMiniPlayer()});
     play.onclick=function(){if(audio.paused)audio.play().catch(function(){toast('Could not play this file')});else audio.pause()};
     d.querySelector('.auback').onclick=function(){seekBy(audio,-10);tick()};
     d.querySelector('.aufwd').onclick=function(){seekBy(audio,10);tick()};
@@ -2712,7 +2817,7 @@ function auShow(id,rec){
     if(activeAudio&&activeAudio.id===id){activeAudio=null;syncMiniPlayer()}
     return;
   }
-  d.querySelector('.auname').textContent=(rec.name||'Audio')+' · '+SL.fmtBytes(rec.size||(rec.blob&&rec.blob.size)||0);
+  d.querySelector('.auname').textContent=(rec.name||'Audio')+' · '+SL.fmtBytes(rec.size||(rec.blob&&rec.blob.size)||0)+' (on this device)';
   var audio=d.querySelector('audio'), src=auSrc(rec);
   var savedSp=(S&&S.settings&&S.settings.audioSpeeds&&S.settings.audioSpeeds[id])||1;
   if(audio.getAttribute('src')!==src){
@@ -2750,6 +2855,7 @@ function updateDeviceStorageEst(){
   el.textContent='Active checkpoint: '+SL.fmtBytes(cpB)+'.';
 }
 function clearLocalDeviceStorage(){
+  try{localStorage.removeItem(AUDIO_POS_KEY)}catch(e){}
   var tasks=[
     auAll().then(function(list){
       return Promise.all((list||[]).map(function(r){auRevoke(r.id);return auDel(r.id)}));
@@ -2787,22 +2893,10 @@ function auSave(id,file){
   auRevoke(id);
   auPut(rec).then(function(){auPersist();auShow(id,rec);auRefresh();toast('Audio saved on this device')}).catch(function(){toast('Could not save the audio on this device')});
 }
-function auRemove(id){var d=auDock(id),a=d&&d.querySelector('audio');if(a){a.pause();a.removeAttribute('src');a.load()}auRevoke(id);auDel(id).then(function(){auShow(id,null);auRefresh();toast('Audio removed')})}
+function auRemove(id){var d=auDock(id),a=d&&d.querySelector('audio');if(a){a.pause();a.removeAttribute('src');a.load()}auRevoke(id);saveAudioPos(id,0);auDel(id).then(function(){auShow(id,null);auRefresh();toast('Audio removed')})}
 function mentorLabel(m){return m==='anjana'?'Anjana':m==='raj'?'Raj':'Anjana & Raj'}
 function renderGuide(){
-  var q=S.anjana||[];
-  var filtered=q.map(function(x,i){return {x:x,i:i}}).filter(function(o){
-    if(qFilterMode==='all')return true;
-    var m=o.x.mentor||'both';
-    return m===qFilterMode||m==='both';
-  });
-  var openCount=filtered.filter(function(o){return !o.x.done}).length;
-  var qc=$('qCount');if(qc){qc.textContent=openCount+' open';qc.classList.toggle('done',filtered.length>0&&openCount===0)}
-  var qf=$('qFilter');if(qf)qf.querySelectorAll('[data-qf]').forEach(function(b){b.classList.toggle('on',b.dataset.qf===qFilterMode)});
-  $('qList').innerHTML=filtered.map(function(o){
-    var x=o.x,i=o.i;
-    return '<div class="qa'+(x.done?' done':'')+'"><input type="checkbox" data-q="'+i+'"'+(x.done?' checked':'')+'><span style="flex:1"><span class="mtag">'+esc(mentorLabel(x.mentor))+'</span>'+esc(x.text)+'</span><span class="small">'+esc(x.added?nice(x.added):'')+'</span><button type="button" class="btn xs" data-qdel="'+i+'" aria-label="Delete question">✕</button></div>';
-  }).join('')||'<div class="small" style="margin-top:6px">No questions here yet.</div>';
+  if(Companion)Companion.renderStudyExtras();
   applyPhonetics();
   applyGuideFilter();
 }
@@ -2866,7 +2960,10 @@ function shareOrDownload(name,text,type,title,done){
   if(file&&navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:title}).then(done,function(err){if(err&&err.name==='AbortError')return;download(name,text,type);done()})}
   else{download(name,text,type);done()}
 }
-function exportData(){shareOrDownload('sadhana-japa-backup-'+todayKey()+'.json',JSON.stringify(S,null,1),'application/json','Sadhana Japa backup',markExported)}
+function exportData(){
+  if(Companion){Companion.handleVersionedExport();return}
+  shareOrDownload('sadhana-japa-backup-'+todayKey()+'.json',JSON.stringify(S,null,1),'application/json','Sadhana Japa backup',markExported);
+}
 
 /* ---------- Reminders ---------- */
 function icsStamp(){return new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z')}
@@ -2876,10 +2973,15 @@ function triggersSupported(){return typeof window.TimestampTrigger!=='undefined'
 function showNote(title,body,tag){swReg().then(function(r){if(r)return r.showNotification(title,{body:body,tag:tag,icon:'icon.svg',badge:'icon.svg'});new Notification(title,{body:body,tag:tag})}).catch(function(){})}
 function scheduleNotifs(){
   clearNotifs();var ok='Notification' in window&&Notification.permission==='granted';
-  renderNotifState();if(!S.settings.notify||!ok||S.today.sick||S.today.dayType==='sick')return;
-  var bl=SL.upcomingBlocks(curPlan().plan,S.today.date,Date.now());
+  renderNotifState();
+  var np=S.settings&&S.settings.notifPrefs;
+  if(!S.settings.notify||!ok||S.today.sick||S.today.dayType==='sick'||(np&&np.helpful===false))return;
+  var bl=SL.upcomingBlocks(curPlan().plan,S.today.date,Date.now()).filter(function(b){
+    if(window.SC&&np&&window.SC.isInQuietHours(SL.toMin(b.start),np))return false;
+    return true;
+  });
   if(triggersSupported()){swReg().then(function(r){if(!r)return;bl.forEach(function(b){r.showNotification(b.label,{body:'Sadhana Japa · '+SL.fmt12(b.start),tag:'blk-'+S.today.date+'-'+b.start,icon:'icon.svg',showTrigger:new TimestampTrigger(b.ts)}).catch(function(){})})})}
-  else bl.forEach(function(b){var ms=b.ts-Date.now();if(ms<2147483000)notifTimers.push(setTimeout(function(){showNote(b.label,'Sadhana Japa · '+SL.fmt12(b.start),'blk-'+S.today.date+'-'+b.start)},ms))});
+  else bl.forEach(function(b){var ms=b.ts-Date.now();if(ms<2147483000)notifTimers.push(setTimeout(function(){if(!isChantingActive())showNote(b.label,'Sadhana Japa · '+SL.fmt12(b.start),'blk-'+S.today.date+'-'+b.start)},ms))});
 }
 function renderNotifState(){
   var st=$('notifState'),btn=$('notifBtn');if(!st)return;
@@ -2887,10 +2989,13 @@ function renderNotifState(){
   if(Notification.permission==='denied'){st.textContent='Notifications are blocked for this site. You can allow them in Chrome’s site settings.';btn.textContent='Turn on block reminders';return}
   var on=S.settings.notify&&Notification.permission==='granted';
   btn.textContent=on?'Turn off block reminders':'Turn on block reminders';
-  st.textContent=on?(triggersSupported()?'On. Today’s remaining blocks are scheduled.':'On. They fire while the app is open or still running in the background. Keep your Clock alarms for wake-up.'):'Off';
+  st.textContent=on?(triggersSupported()?'On. Today’s remaining blocks are scheduled (outside quiet hours).':'On. They fire while the app is open or still running in the background (outside quiet hours). Keep Google Calendar or Clock alarms for wake-up.'):'Off';
 }
 function blockChimeCheck(){
-  if(!S.settings.chimeBlocks||isChantingActive()||S.today.sick||S.today.dayType==='sick')return;var nm=nowMin();
+  var np=S.settings&&S.settings.notifPrefs;
+  if(!S.settings.chimeBlocks||isChantingActive()||S.today.sick||S.today.dayType==='sick'||(np&&np.helpful===false))return;
+  var nm=nowMin();
+  if(window.SC&&np&&window.SC.isInQuietHours(nm,np))return;
   (curPlan().plan||[]).forEach(function(b){var k=S.today.date+b.start;if(SL.toMin(b.start)===nm&&!chimed[k]){chimed[k]=1;chime();toast('🔔 '+b.label,{nonEssential:true})}});
 }
 function curPlan(){
@@ -2983,6 +3088,7 @@ function renderPlan(){
     if(b.adjusted)cls+=' adj-blk';
     return '<div class="blk '+cls+'"><div class="t">'+SL.fmt12(b.start)+(b.end?' – '+SL.fmt12(b.end):'')+(b.fixed?' 🔒':'')+'</div><div>'+esc(b.label)+(cls.indexOf('now')>=0?'<span class="tag">now</span>':cls.indexOf('next')>=0?'<span class="tag">next</span>':'')+(b.adjusted?'<span class="tag">shifted</span>':'')+'</div></div>';
   }).join('')+(st.state==='done'?'<div class="small" style="margin:8px">Today’s plan is done. Rest well 🙏</div>':'');
+  if(Companion)Companion.renderNotifIntelligence();
 }
 
 /* ---------- Holy ---------- */
@@ -3014,10 +3120,10 @@ function renderHistDetail(){
   if(!selectedHistDate){box.classList.add('hide');return}
   var all=SL.allDays(S.history,S.today),k=selectedHistDate,r=all[k];
   var base=S.settings.baseTarget||16,rounds=r?(r.rounds||0):0,target=(r&&r.target)||base,sick=SL.isSick(S,k);
-  var status=sick?'🤒 Sick day':(r&&SL.isComplete(r))?'✓ Complete':rounds>0?'Partial':'Not logged';
+  var status=sick?'🤒 Rest day':(r&&SL.isComplete(r))?'✓ Complete':rounds>0?'Partial':'Unrecorded';
   var meta=[];
   if(r&&r.bm)meta.push('📖 BG '+esc(r.bm));
-  else if(r&&r.gita)meta.push('📖 Gītā study');
+  else if(r&&r.gita)meta.push('📖 Scripture study');
   var mc=SL.mealCount(r&&r.meals);if(mc>0)meta.push('🍽 '+mc+'/3 meals');
   var lm=SL.listenMinutes(SL.listenList(S,k));if(lm>0)meta.push('🎧 '+SL.fmtMinutes(lm));
   var extra='';
@@ -3036,29 +3142,38 @@ function renderJournal(){
     return '<div class="jentry" data-jday="'+x.date+'"><div class="jentry-hd"><b>'+nice(x.date)+'</b><span class="small">'+x.rounds+'/'+x.target+(x.bm?' · BG '+esc(x.bm):'')+(x.sick?' · 🤒':'')+'</span></div>'+
       (x.sankalpa?'<div style="font-size:14px;margin-top:3px">🌅 '+esc(x.sankalpa)+'</div>':'')+
       (x.note?'<div class="small" style="margin-top:2px;color:var(--text)">'+esc(x.note)+'</div>':'')+'</div>';
-  }).join('')||'<div class="small">No journal entries match yet. Add a sankalpa, Gītā bookmark, or study note on the Japa tab.</div>';
+  }).join('')||'<div class="small">No journal entries match yet. Add a sankalpa, bookmark, or reflection on Today.</div>';
 }
 function renderHist(){
   var s=SL.streak(S.history,S.today);
-  var msg=s>0?'<b style="font-size:20px;color:var(--gold)">'+s+'</b> day'+(s===1?'':'s')+' in a row with all rounds complete 🌼':'Every round is precious. Today is a fresh start 🌱';
+  var showM=!!(S.settings&&S.settings.showMilestones);
+  var msg=showM
+    ?(s>0?'<b style="font-size:20px;color:var(--gold)">'+s+'</b> day'+(s===1?'':'s')+' in a row with all rounds complete 🌼':'Every round is precious. Today is a fresh start 🌱')
+    :'<b>Sadhana History</b> <span class="small">· Every round offered with sincerity is precious 🪷</span>';
   var ek=S.holy.filter(function(e){return e.type==='ekadashi'}).map(function(e){return e.date}).concat(['2026-11-20']);
   var st=SL.stats(S.history,S.today,ek);
   $('streakBox').innerHTML=msg+'<div class="statgrid" style="margin-top:10px">'+
     '<div class="stat"><b>'+st.lifetime.toLocaleString()+'</b><span>lifetime rounds</span></div>'+
     '<div class="stat"><b>'+st.mantras.toLocaleString()+'</b><span>mahā-mantras chanted</span></div>'+
-    '<div class="stat"><b>'+st.current+'</b><span>current streak (days)</span></div>'+
-    '<div class="stat"><b>'+st.longest+'</b><span>longest streak</span></div></div>'+
-    '<div class="statgrid tri" style="margin-top:8px">'+
-    '<div class="stat sm"><b>'+st.avg7+'</b><span>7-day avg</span></div>'+
-    '<div class="stat sm"><b>'+st.compRate30+'%</b><span>30-day goal rate</span></div>'+
-    '<div class="stat sm"><b>'+(st.totalListenMin?SL.fmtMinutes(st.totalListenMin):st.gitaDays+'d')+'</b><span>'+(st.totalListenMin?'total hearing':'Gītā days')+'</span></div></div>'+
+    (showM
+      ?('<div class="stat"><b>'+st.current+'</b><span>current streak (days)</span></div>'+
+        '<div class="stat"><b>'+st.longest+'</b><span>longest streak</span></div>')
+      :('<div class="stat"><b>'+st.avg7+'</b><span>7-day avg (logged)</span></div>'+
+        '<div class="stat"><b>'+(st.totalListenMin?SL.fmtMinutes(st.totalListenMin):st.gitaDays+'d')+'</b><span>'+(st.totalListenMin?'total hearing':'scripture days')+'</span></div>'))+
+    '</div>'+
+    (showM
+      ?('<div class="statgrid tri" style="margin-top:8px">'+
+        '<div class="stat sm"><b>'+st.avg7+'</b><span>7-day avg</span></div>'+
+        '<div class="stat sm"><b>'+st.compRate30+'%</b><span>30-day logged</span></div>'+
+        '<div class="stat sm"><b>'+(st.totalListenMin?SL.fmtMinutes(st.totalListenMin):st.gitaDays+'d')+'</b><span>'+(st.totalListenMin?'total hearing':'scripture days')+'</span></div></div>')
+      :'')+
     (st.kartik?'<div class="banner" style="margin:10px 0 0">🪔 K\u0101rtik 2026 (Oct 26 \u2013 Nov 24): <b>'+st.kartik+'</b> rounds over '+st.kartikDays+' days</div>':'');
 
   var tr=SL.trends(S.history,S.today,14),base=S.settings.baseTarget||16;
   var maxR=Math.max(base,16);tr.forEach(function(x){if(x.rounds>maxR)maxR=x.rounds});
   var goalPct=Math.round((base/maxR)*100);
-  $('trendSub').textContent='30-day avg '+st.avg30+' · goal '+base;
-  $('trendBars').innerHTML='<div class="trend-goal" style="bottom:'+Math.max(18,Math.round(goalPct*0.82+16))+'px" title="Daily goal: '+base+'"></div>'+
+  $('trendSub').textContent='30-day avg '+st.avg30+' · target '+base;
+  $('trendBars').innerHTML='<div class="trend-goal" style="bottom:'+Math.max(18,Math.round(goalPct*0.82+16))+'px" title="Daily target: '+base+'"></div>'+
     tr.map(function(x){
       var pct=x.rounds>0?Math.max(6,Math.round((x.rounds/maxR)*100)):3;
       var cls=x.sick?'sick':x.complete?'full':x.rounds>0?'part':'';
@@ -3072,13 +3187,13 @@ function renderHist(){
   $('heat').innerHTML=hm.map(function(c){
     var cls='l'+c.level+(c.sick?' sick':'')+(c.date===S.today.date?' t':'')+(c.date===selectedHistDate?' sel':'');
     var dot=(c.listenMin>0||c.gita)?'<span class="hdot" aria-hidden="true"></span>':'';
-    return '<button type="button" class="'+cls+'" data-hk="'+c.date+'" aria-label="'+nice(c.date)+': '+c.rounds+' of '+c.target+' rounds'+(c.sick?', sick day':'')+'" title="'+nice(c.date)+': '+c.rounds+'/'+c.target+(c.sick?' (sick)':'')+'">'+dot+'</button>';
+    return '<button type="button" class="'+cls+'" data-hk="'+c.date+'" aria-label="'+nice(c.date)+': '+c.rounds+' of '+c.target+' rounds'+(c.sick?', rest day':'')+'" title="'+nice(c.date)+': '+c.rounds+'/'+c.target+(c.sick?' (rest)':'')+'">'+dot+'</button>';
   }).join('');
   renderHistDetail();
 
   var gotCount=st.badges.filter(function(b){return b.got}).length;
   var bc=$('badgeCount');if(bc){bc.textContent=gotCount+'/'+st.badges.length;bc.classList.toggle('done',gotCount===st.badges.length)}
-  $('badges').innerHTML=st.badges.map(function(b){return '<span class="badge'+(b.got?' got':'')+'"'+(b.when?' title="Earned '+nice(b.when)+'"':'')+'>'+(b.got?'🏅 ':'○ ')+esc(b.name)+'</span>'}).join('');
+  $('badges').innerHTML=st.badges.map(function(b){return '<span class="badge'+(b.got?' got':'')+'"'+(b.when?' title="Reached '+nice(b.when)+'"':'')+'>'+(b.got?'✦ ':'○ ')+esc(b.name)+'</span>'}).join('');
 
   var ms=Object.keys(st.months).sort().reverse();
   $('monthTotals').innerHTML='<b>Monthly totals</b>'+ms.map(function(m){
@@ -3103,6 +3218,7 @@ function renderHist(){
   $('cal').innerHTML=h;
   $('calSum').textContent=sum?sum+' round'+(sum===1?'':'s')+' this month · '+full+' full day'+(full===1?'':'s'):'Nothing logged this month yet.';
   renderJournal();
+  if(Companion)Companion.renderHistoryExtras();
 }
 
 /* ---------- Settings ---------- */
@@ -3133,6 +3249,7 @@ function renderSet(){
   var list=S.holy.map(function(e,i){return [e,i]}).sort(function(a,b){return a[0].date<b[0].date?-1:1});
   $('holyEdit').innerHTML=list.map(function(x){var e=x[0];return '<div class="hol"><div class="dt">'+esc(e.date)+'</div><div style="flex:1">'+esc(e.name)+'</div><button type="button" class="btn xs" data-hedit="'+x[1]+'">Edit</button><button type="button" class="btn xs" data-hdel="'+x[1]+'">✕</button></div>'}).join('');
   updateDeviceStorageEst();
+  if(Companion){Companion.applyMinimalAndDisplayPrefs();Companion.renderDiagnosticsAndObsidian()}
 }
 function fillHolyForm(e){$('hDate').value=e.date||'';$('hType').value=e.type||'ekadashi';$('hName').value=e.name||'';$('hBreak').value=e.breakDate||'';$('hNote').value=e.fast||e.note||'';$('hFrom').value=e.bfStart||'';$('hTo').value=e.bfEnd||''}
 
@@ -3228,23 +3345,42 @@ function setTodayDayType(dt){
   persistProfile();persistDay(k);
 }
 
+var MORE_VIEWS=['holy','plan','satsang','set'];
 function renderView(v){
   applyTheme();applyPhonetics();
   if(v==='japa')renderJapa();
   else if(v==='plan'){renderPlan();renderNotifState()}
   else if(v==='holy')renderHoly();
+  else if(v==='satsang'){if(Companion)Companion.renderSatsang()}
   else if(v==='hist')renderHist();
   else if(v==='guide')renderGuide();
+  else if(v==='mentors'){if(Companion)Companion.renderMentors()}
   else if(v==='set')renderSet();
 }
-function renderAll(){applyTheme();applyPhonetics();renderJapa();renderPlan();renderHoly();renderHist();renderGuide();renderSet()}
+function renderAll(){
+  applyTheme();applyPhonetics();
+  renderJapa();renderPlan();renderHoly();renderHist();renderGuide();renderSet();
+  if(Companion){Companion.renderMentors();Companion.renderSatsang();Companion.applyMinimalAndDisplayPrefs()}
+}
 function show(v){
+  var isMore=MORE_VIEWS.indexOf(v)>=0;
+  if(isMore)lastMoreView=v;
   activeView=v;
   if(v!=='japa'){setZen(false);flushPendingSwPrompt()}
-  ['japa','plan','holy','hist','guide','set'].forEach(function(x){$('v-'+x).classList.toggle('hide',x!==v)});
-  document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===v)});
+  ['japa','guide','hist','mentors','plan','holy','satsang','set'].forEach(function(x){
+    var el=$('v-'+x);if(el)el.classList.toggle('hide',x!==v);
+  });
+  var msub=$('moreSubNav');
+  if(msub){
+    msub.classList.toggle('hide',!isMore);
+    msub.querySelectorAll('button[data-more]').forEach(function(b){b.classList.toggle('on',b.dataset.more===v)});
+  }
+  var navKey=isMore?'set':v;
+  document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.v===navKey)});
   if(v==='japa')requestWake();else releaseWake();
-  renderView(v);window.scrollTo(0,0);
+  renderView(v);
+  if(Companion)Companion.syncQuickCapVisibility();
+  window.scrollTo(0,0);
 }
 
 function bind(){
@@ -3255,6 +3391,11 @@ function bind(){
   $('sAcctBtn').onclick=function(){ensureAuth()};
   $('sSignOutBtn').onclick=function(){if(!Cloud)return;clearLocalCheckpoint();Cloud.signOut().then(function(){toast('Signed out · local checkpoint cleared')}).catch(handleCloudErr)};
   $('authFallbackClose').onclick=hideAuthFallback;
+
+  $('moreSubNav').onclick=function(e){
+    var b=e.target.closest('button[data-more]');if(!b)return;
+    show(b.dataset.more);
+  };
 
   $('ctxPills').onclick=function(e){
     var b=e.target.closest('button[data-ctx]');if(!b)return;
@@ -3311,7 +3452,7 @@ function bind(){
     SL.setActivityState(S.today,'gita',this.checked?'completed':'not_recorded');
     if(this.checked)SL.noteFirstActivity(S.today,'study',nowParts().hhmm);
     renderJapa();persistDay(S.today.date);
-    if(this.checked)toast('Gītā study marked 🙏');
+    if(this.checked)toast('Scripture study confirmed 🙏');
   };
   $('gitaStateCycle').onclick=function(){
     var order=SL.ACTIVITY_STATES,cur=SL.getActivityState(S.today,'gita');
@@ -3320,7 +3461,7 @@ function bind(){
     if(next==='completed')SL.noteFirstActivity(S.today,'study',nowParts().hhmm);
     renderJapa();persistDay(S.today.date);
   };
-  function saveBm(){var v=$('bookmark').value.trim();S.bookmark=v;S.today.bm=v;renderJapa();persistProfile();persistDay(S.today.date);if(v)toast('Last read: BG '+v)}
+  function saveBm(){var v=$('bookmark').value.trim();S.bookmark=v;S.today.bm=v;if(S.settings.scriptures&&S.settings.scriptures[0]&&S.settings.scriptures[0].id==='bg')S.settings.scriptures[0].loc=v;renderJapa();persistProfile();persistDay(S.today.date);if(v)toast('Last read: BG '+v)}
   $('bmSave').onclick=saveBm;
   $('bookmark').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();saveBm();this.blur()}});
   $('studyNote').addEventListener('change',function(){S.today.note=this.value.trim();persistDay(S.today.date)});
@@ -3336,8 +3477,12 @@ function bind(){
     openWhatsAppDialog('Today’s Sadhana',SL.waDailyMessage(S.today,S.today.bm||S.bookmark));
   };
   $('copyWeek').onclick=function(){copyText(SL.waWeeklyMessage(S.history,S.today,S.anjana),'7-day summary copied')};
-  $('waWeek').onclick=function(){openWhatsAppDialog('Weekly Check-In',SL.waWeeklyMessage(S.history,S.today,S.anjana))};
-  $('mdMonth').onclick=function(){var m=calMonth||S.today.date.slice(0,7);shareOrDownload('japa-'+m+'.md',SL.monthMarkdown(S.history,S.today,m),'text/markdown','Japa '+m,function(){toast('Markdown ready')})};
+  $('waWeek').onclick=function(){show('mentors')};
+  $('mdMonth').onclick=function(){
+    var m=calMonth||S.today.date.slice(0,7);
+    var md=window.SC?window.SC.buildObsidianExport('daily',S,discipleState,SL):SL.monthMarkdown(S.history,S.today,m);
+    shareOrDownload('japa-'+m+'.md',md,'text/markdown','Japa '+m,function(){toast('Markdown ready')});
+  };
 
   // Listening log & hearing stopwatch
   $('listenAdd').onclick=function(){var k=S.today.date;
@@ -3364,7 +3509,12 @@ function bind(){
     toast(on?'Sick / rest day marked. Rest well 🙏 No recovery carries to tomorrow.':'Back to regular day');
   };
   $('editToday').onclick=function(){var t=S.today;dialog('<b>Edit today ('+nice(t.date)+')</b>'+numField('eM','Morning bead rounds',t.morning)+numField('eC','Counter (total beads tapped today)',t.counter)+numField('eT','Today’s target (rounds)',t.target),function(f){t.morning=intVal(f,'eM',t.morning);var nc=intVal(f,'eC',t.counter);if(nc!==t.counter){t.counter=nc}var nt=Math.max(1,intVal(f,'eT',t.target));if(nt!==t.target){t.target=nt;t.override=true;t.carry=Math.max(0,nt-(S.settings.baseTarget||16))}else t.target=nt;renderJapa();if(activeView==='hist')renderHist();persistDay(t.date);toast('Today updated')})};
-  document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){show(b.dataset.v)}});
+  document.querySelectorAll('nav button').forEach(function(b){
+    b.onclick=function(){
+      if(b.dataset.v==='set'){show(MORE_VIEWS.indexOf(activeView)>=0?activeView:lastMoreView);return}
+      show(b.dataset.v);
+    };
+  });
   $('typeSeg').onclick=function(e){var b=e.target.closest('button');if(!b)return;setTodayDayType(b.dataset.t)};
   $('planLockBtn').onclick=function(){S.today.planLocked=!S.today.planLocked;renderPlan();renderJapa();persistDay(S.today.date);toast(S.today.planLocked?'Today’s plan locked':'Plan unlocked')};
   $('planResetDayBtn').onclick=function(){S.today.acceptedPlan=null;S.today.planDismissed=false;S.today.planLocked=false;renderPlan();renderJapa();persistDay(S.today.date);toast('Restored today’s template')};
@@ -3383,13 +3533,8 @@ function bind(){
   $('journalSearch').addEventListener('input',function(){journalQuery=this.value;renderJournal()});
   $('journalList').onclick=function(e){var j=e.target.closest('[data-jday]');if(!j)return;openEditDay(j.dataset.jday)};
 
-  // Guide controls, Mentor Questions & mini-player
+  // Study controls & mini-player
   $('guideFilter').onclick=function(e){var b=e.target.closest('[data-gf]');if(!b)return;guideFilterMode=b.dataset.gf;applyGuideFilter()};
-  $('qFilter').onclick=function(e){var b=e.target.closest('[data-qf]');if(!b)return;qFilterMode=b.dataset.qf;renderGuide()};
-  $('waQs').onclick=function(){
-    var msg=SL.waQuestionsMessage(S.anjana,qFilterMode);
-    openWhatsAppDialog('Mentor Questions',msg,qFilterMode==='anjana'||qFilterMode==='raj'?qFilterMode:'both');
-  };
   $('phonToggle').onclick=function(){S.settings.showPhonetics=!(S.settings.showPhonetics!==false);applyPhonetics();persistProfile()};
   $('expandToggle').onclick=function(){
     var cards=[].slice.call(document.querySelectorAll('#v-guide details[data-prayer]:not(.hide)'));
@@ -3436,25 +3581,6 @@ function bind(){
       function(f){var v=f.dataset.reset?null:intVal(f,'aT',t.target);if(v==null){t.override=false;t.holyExtra=0;SL.syncTodayCarry(S);toast('Back to usual target')}else if(v!==t.target){t.target=Math.max(1,v);t.override=true;toast('Today’s target: '+t.target)}renderJapa();renderPlan();persistDay(t.date)});
     var f=$('dlgForm');delete f.dataset.reset;f.querySelectorAll('[data-set]').forEach(function(b){b.onclick=function(){if(b.dataset.set==='reset'){f.dataset.reset='1';f.querySelector('#aT').value=base+(t.recoveryRounds||0)}else{delete f.dataset.reset;f.querySelector('#aT').value=b.dataset.set}}})};
   function auFileChange(){var el=$('auFile'),f=el.files&&el.files[0],id=auPending;el.value='';auPending=null;if(f&&id)auSave(id,f)}$('auFile').addEventListener('change',auFileChange);
-  $('qAdd').onclick=function(){
-    var v=$('qNew').value.trim();if(!v)return;
-    var mentor=$('qMentor')?$('qMentor').value:'both';
-    var item={text:v,mentor:mentor,done:false,added:S.today.date};
-    $('qNew').value='';
-    persistQuestion(item).then(function(saved){
-      if(saved){
-        if(!S.anjana.some(function(x){return x.id===saved.id}))S.anjana.push(saved);
-        renderGuide();toast('Question saved 🙏');
-      }
-    });
-  };
-  $('qNew').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();$('qAdd').click()}});
-  $('qList').onclick=function(e){
-    var d=e.target.dataset.qdel;
-    if(d!=null){var item=S.anjana[+d];if(!item)return;S.anjana.splice(+d,1);renderGuide();if(item.id)removeQuestionCloud(item.id);return}
-    var q=e.target.dataset.q;
-    if(q!=null){var it=S.anjana[+q];if(!it)return;it.done=e.target.checked;renderGuide();persistQuestion(it)}
-  };
   $('sChimeRound').onchange=function(){S.settings.chimeRound=this.checked;if(this.checked)chime();persistProfile()};
   $('sChimeBlocks').onchange=function(){S.settings.chimeBlocks=this.checked;if(this.checked)chime();persistProfile()};
   $('altarAdd').onclick=function(){var v=$('altarNew').value.trim();if(!v)return;S.settings.altarItems.push(v);$('altarNew').value='';renderSet();renderAltar();persistProfile()};
@@ -3499,24 +3625,29 @@ function bind(){
   };
   $('expBtn').onclick=exportData;
   $('expCopy').onclick=function(){
-    var j=JSON.stringify(S);$('impText').value=j;
-    if(navigator.clipboard)navigator.clipboard.writeText(j).then(function(){markExported();toast('JSON copied & backup marked 🙏')},function(){toast('Shown below. Select and copy it')});
+    var payload=window.SC?window.SC.buildVersionedBackup(S):S;
+    var j=JSON.stringify(payload);$('impText').value=j;
+    if(navigator.clipboard)navigator.clipboard.writeText(j).then(function(){markExported();toast('Versioned JSON copied & backup marked 🙏')},function(){toast('Shown below. Select and copy it')});
     else toast('Shown below. Select and copy it');
   };
   $('impFile').onchange=function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){$('impText').value=r.result};r.readAsText(f)};
-  $('impBtn').onclick=function(){var o;try{o=JSON.parse($('impText').value)}catch(e){toast('That doesn’t look like a backup');return}
+  function executeImport(o){
+    S=SL.migrate(o);if(!S.holy)S.holy=BUNDLED_HOLY.slice();if(!S.settings.plans)S.settings.plans=SL.defaultPlans();if(!S.settings.dayTypes)S.settings.dayTypes={};
+    if(Companion)Companion.ensureSettingsDefaults();
+    SL.rollover(S,todayKey());SL.syncTodayCarry(S);
+    if(!(Cloud&&Cloud.currentUser)){saveLocalCheckpoint();renderAll();$('impText').value='';toast('Backup imported locally 🙏');return}
+    var tasks=[Cloud.saveProfile(profilePayload(),{silent:true}),Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date),{silent:true})];
+    Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k),{silent:true}))});
+    (S.anjana||[]).forEach(function(q){tasks.push(Cloud.saveQuestion(q,{silent:true}))});
+    setSyncUi('busy','Importing…');
+    Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();$('impText').value='';toast('Backup imported & synced 🙏')}).catch(handleCloudErr);
+  }
+  $('impBtn').onclick=function(){
+    var raw=$('impText').value;
+    if(Companion){Companion.handleVersionedImportPreview(raw,executeImport);return}
+    var o;try{o=JSON.parse(raw)}catch(e){toast('That doesn’t look like a backup');return}
     if(!SL.validImport(o)){toast('That doesn’t look like a backup');return}
-    if(!confirm('Import this backup into your synced account?'))return;
-    ensureAuth().then(function(u){
-      if(!u)return;
-      S=SL.migrate(o);if(!S.holy)S.holy=BUNDLED_HOLY.slice();if(!S.settings.plans)S.settings.plans=SL.defaultPlans();if(!S.settings.dayTypes)S.settings.dayTypes={};
-      SL.rollover(S,todayKey());SL.syncTodayCarry(S);
-      var tasks=[Cloud.saveProfile(profilePayload()),Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date))];
-      Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k)))});
-      (S.anjana||[]).forEach(function(q){tasks.push(Cloud.saveQuestion(q))});
-      setSyncUi('busy','Importing…');
-      Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();$('impText').value='';toast('Backup imported & synced 🙏')}).catch(handleCloudErr);
-    });
+    if(confirm('Import this backup?'))executeImport(o);
   };
   $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;S.today.roundIds=[];renderJapa();persistDay(S.today.date);toast('Counter reset')};
   function flushOnLeave(){
@@ -3532,7 +3663,36 @@ function bind(){
   setInterval(blockChimeCheck,15000);
   setInterval(function(){checkDay();if(activeView==='japa'){renderNext();renderContextBar()}if(activeView==='plan')renderPlan()},20000);
 }
-initState();SL.rollover(S,todayKey());SL.syncTodayCarry(S);bind();renderAll();attachCloud();scheduleNotifs();auEnsureDocks();auRefresh();
+initState();SL.rollover(S,todayKey());SL.syncTodayCarry(S);
+if(Companion){
+  Companion.init({
+    SL:SL,
+    getState:function(){return S},
+    getDisciple:function(){return discipleState},
+    getSyncState:function(){return syncState},
+    isSignedIn:function(){return !!(Cloud&&Cloud.currentUser)},
+    hasPendingSw:function(){return !!pendingSwWorker},
+    isChantingActive:isChantingActive,
+    curPlan:curPlan,
+    nowParts:nowParts,
+    nice:nice,
+    mentorLabel:mentorLabel,
+    toast:toast,
+    dialog:dialog,
+    copyText:copyText,
+    shareOrDownload:shareOrDownload,
+    markExported:markExported,
+    show:show,
+    renderJapa:renderJapa,
+    scheduleNotifs:scheduleNotifs,
+    persistProfile:persistProfile,
+    persistDay:persistDay,
+    persistQuestion:persistQuestion,
+    saveQuestionItem:persistQuestion,
+    deleteQuestionItem:removeQuestionCloud
+  });
+}
+bind();renderAll();attachCloud();scheduleNotifs();auEnsureDocks();auRefresh();
 $('pad').addEventListener('pointerdown',function(){if(S.settings.chimeRound||S.settings.chimeBlocks)audio()},{once:true});
 if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
   var reloading=false;

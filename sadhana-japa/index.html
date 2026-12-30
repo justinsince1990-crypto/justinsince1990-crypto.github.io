@@ -2275,15 +2275,20 @@ function upsertLocalLibraryItem(item){
   if(idx>=0)libraryItems[idx]=merged;else libraryItems.unshift(merged);
   return merged;
 }
+function refreshStudyBadgesIfVisible(){
+  if(activeView==='guide'&&Companion)Companion.renderStudyExtras();
+}
 function persistLibraryItem(item){
   var merged=upsertLocalLibraryItem(item);
   if(!(Cloud&&Cloud.currentUser)){
     if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    refreshStudyBadgesIfVisible();
     return Promise.resolve(merged);
   }
   setSyncUi('busy');
   return Cloud.saveLibraryItem(merged,{silent:true}).then(function(saved){
     setSyncUi(navigator.onLine?'ok':'off');
+    refreshStudyBadgesIfVisible();
     return saved||merged;
   }).catch(function(e){handleCloudErr(e);throw e});
 }
@@ -2291,11 +2296,13 @@ function persistLibraryBatch(items){
   var list=(items||[]).map(upsertLocalLibraryItem);
   if(!(Cloud&&Cloud.currentUser)){
     if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    refreshStudyBadgesIfVisible();
     return Promise.resolve(list);
   }
   setSyncUi('busy');
   return Cloud.saveLibraryBatch(list,{silent:true}).then(function(saved){
     setSyncUi(navigator.onLine?'ok':'off');
+    refreshStudyBadgesIfVisible();
     return saved||list;
   }).catch(function(e){handleCloudErr(e);throw e});
 }
@@ -2303,10 +2310,11 @@ function removeLibraryItemCloud(docId){
   libraryItems=(libraryItems||[]).filter(function(x){return !x||x.id!==docId});
   if(!(Cloud&&Cloud.currentUser)){
     if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    refreshStudyBadgesIfVisible();
     return Promise.resolve(true);
   }
   setSyncUi('busy');
-  return Cloud.deleteLibraryItem(docId).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+  return Cloud.deleteLibraryItem(docId).then(function(){setSyncUi(navigator.onLine?'ok':'off');refreshStudyBadgesIfVisible();return true}).catch(function(e){handleCloudErr(e);return false});
 }
 function applyCloudProfile(data){
   if(!data)return;

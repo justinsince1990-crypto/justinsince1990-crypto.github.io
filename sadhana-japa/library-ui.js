@@ -214,7 +214,7 @@
     }
 
     // Search box
-    html += '<input type="text" id="blSearchIn" placeholder="Search audio, PDFs, BG/SB verses, Anjana, Raj, or prayers…" value="' + esc(ui.query) + '">';
+    html += '<input type="text" id="blSearchIn" placeholder="Search verses, audio, Anjana, Raj…" value="' + esc(ui.query) + '">';
 
     // Calm primary tabs
     html += '<div class="qchips" id="blTabs" style="margin-top:8px">' +
@@ -422,7 +422,7 @@
     var d = $('dlg'), f = $('dlgForm');
     f.innerHTML =
       '<b>📚 Add to Private Bhakti Library</b>' +
-      '<p class="small" style="margin:4px 0 10px">Large media stays in Google Drive. Per-file authorization (`drive.file`) never accesses or modifies your other Drive files.</p>' +
+      '<p class="small" style="margin:4px 0 10px">Large media stays in Google Drive. Per-file authorization (<code>drive.file</code>) never accesses or modifies your other Drive files.</p>' +
       '<div style="display:flex;flex-direction:column;gap:8px">' +
         '<button type="button" class="btn p" id="amPickDrive">📂 Pick files from Google Drive</button>' +
         '<button type="button" class="btn" id="amDriveZip">🗜️ Index a Drive WhatsApp ZIP (no full download)</button>' +
@@ -1026,9 +1026,9 @@
         '<label class="f"><span>Category</span><select id="mlCat">' +
           BL.CATEGORIES.map(function (c) { return '<option value="' + c + '">' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
         '</select></label>' +
-        '<label class="f"><span>Source / Speaker (optional)</span><input type="text" id="mlSender" placeholder="e.g. Śrīla Prabhupāda, Anjana"></label>' +
+        '<label class="f"><span>Source / Speaker</span><input type="text" id="mlSender" placeholder="e.g. Śrīla Prabhupāda, Anjana"></label>' +
       '</div>' +
-      '<label class="f"><span>Link (optional)</span><input type="url" id="mlUrl" placeholder="https://vedabase.io/... or YouTube URL"></label>' +
+      '<label class="f"><span>Link (optional)</span><input type="url" id="mlUrl" style="width:100%" placeholder="https://vedabase.io/... or YouTube URL"></label>' +
       '<label class="f"><span>Quote, summary, or reflection</span><textarea id="mlBody" style="min-height:85px;font-family:var(--sans)" placeholder="Write or paste devotional text…"></textarea></label>',
       async function (f) {
         var title = BL.sanitizeText(f.querySelector('#mlTitle').value, 220);

@@ -16,7 +16,7 @@
         if (!root.gapi) { reject(new Error('Google Picker script unavailable offline.')); return; }
         root.gapi.load('picker', {
           callback: function () { resolve(); },
-          onerror: function () { reject(new Error('Failed to load Google Picker.')); }
+          onerror: function () { pickerLoadedPromise = null; reject(new Error('Failed to load Google Picker.')); }
         });
       }
       if (root.gapi) { initGapi(); return; }
@@ -104,8 +104,8 @@
   async function pickFiles(opts) {
     var o = opts || {};
     var Cloud = getCloud();
-    if (!Cloud || !Cloud.firebaseApiKey || !Cloud.firebaseProjectNumber) {
-      throw new Error('Firebase Web App configuration missing for Google Picker.');
+    if (!Cloud || !Cloud.firebaseProjectNumber) {
+      throw new Error('Firebase Web App project number missing for Google Picker.');
     }
     var verified = await verifyAccountAndQuota(0);
     await loadPickerApi();
@@ -113,26 +113,35 @@
     return new Promise(function (resolve, reject) {
       try {
         var gp = root.google.picker;
+        var pickerOrigin = (root.location && root.location.ancestorOrigins && root.location.ancestorOrigins.length)
+          ? root.location.ancestorOrigins[root.location.ancestorOrigins.length - 1]
+          : root.location.origin;
+
+        // On GCP Starter Tier, omit setDeveloperKey (Firebase's browser key is restricted to Firebase APIs,
+        // and OAuth token + App ID + Origin authenticates private Drive Picker sessions directly without billing).
         var builder = new gp.PickerBuilder()
           .setAppId(Cloud.firebaseProjectNumber)
-          .setDeveloperKey(Cloud.firebaseApiKey)
           .setOAuthToken(verified.token)
-          .setOrigin(root.location.origin);
+          .setOrigin(pickerOrigin)
+          .enableFeature(gp.Feature.NAV_HIDDEN);
 
+        if (o.developerKey) builder.setDeveloperKey(o.developerKey);
         if (o.title) builder.setTitle(o.title);
 
         if (o.foldersOnly) {
           var fv = new gp.DocsView(gp.ViewId.FOLDERS)
             .setIncludeFolders(true)
             .setSelectFolderEnabled(true)
+            .setMode(gp.DocsViewMode.LIST)
             .setMimeTypes('application/vnd.google-apps.folder');
           builder.addView(fv);
         } else {
           var dv = new gp.DocsView(gp.ViewId.DOCS)
             .setIncludeFolders(true)
-            .setSelectFolderEnabled(false);
+            .setSelectFolderEnabled(false)
+            .setMode(gp.DocsViewMode.LIST);
           if (o.zipOnly) {
-            dv.setMimeTypes('application/zip,application/x-zip-compressed,multipart/x-zip');
+            dv.setMimeTypes('application/zip,application/x-zip-compressed,application/x-zip,multipart/x-zip');
           }
           builder.addView(dv);
           if (o.multiSelect) builder.enableFeature(gp.Feature.MULTISELECT_ENABLED);

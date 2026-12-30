@@ -436,6 +436,14 @@ test('Static syntax, SW cache isolation, Share Target & privacy invariants acros
   assert.equal(/googleapis\.com\/auth\/drive(?!\.file)\b/.test(cloudSrc), false, 'Must NEVER request broad Drive scope');
   assert.equal(/drive\.readonly/.test(cloudSrc), false, 'Must NEVER request drive.readonly scope');
 
+  // Google Picker on Starter Tier must NEVER pass Firebase's restricted API key to setDeveloperKey
+  const driveSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/drive-client.js'), 'utf8');
+  assert.equal(driveSrc.includes('setDeveloperKey(Cloud.firebaseApiKey)'), false, 'Must NEVER pass Firebase API key to Picker');
+  assert.ok(driveSrc.includes('.setAppId(Cloud.firebaseProjectNumber)'));
+  assert.ok(driveSrc.includes('.setOAuthToken(verified.token)'));
+  assert.ok(driveSrc.includes('.setOrigin(pickerOrigin)'));
+  assert.ok(driveSrc.includes('DocsViewMode.LIST'));
+
   // No real hardcoded 10-digit phone numbers (ignoring standard 555 placeholder examples)
   for (const rel of [
     'sadhana-japa/index.html',

@@ -248,6 +248,94 @@
         }
       },
       "required": ["ownerId", "theme", "stateJson", "updatedAt"]
+    },
+    "BhaktiLibraryItem": {
+      "title": "Private Bhakti Library Item",
+      "description": "Metadata-only devotional resource (audio, video, PDF, image, link, scripture quote, mentor guidance, or note) referencing private Google Drive files or ZIP archive entries without storing media blobs.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fingerprint": {
+          "type": "string",
+          "description": "Immutable deterministic dedupe hash separating chat messages, attachments, and standalone resources",
+          "maxLength": 80
+        },
+        "entityType": {
+          "type": "string",
+          "enum": ["message", "attachment", "resource"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "enum": ["audio", "video", "pdf", "image", "link", "scripture", "guidance", "note"]
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["whatsapp_anjana", "whatsapp_raj", "whatsapp_gita_group", "drive", "share_target", "manual"]
+        },
+        "sourceLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "sender": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "originDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "originTimestamp": {
+          "type": "integer"
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "scriptureRefs": {
+          "type": "array"
+        },
+        "tags": {
+          "type": "array"
+        },
+        "storageStatus": {
+          "type": "string",
+          "enum": ["archived_verified", "upload_pending", "archive_entry", "offline_local", "cloud_only", "import_incomplete"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["inbox", "saved", "archived"]
+        },
+        "favorite": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "metaJson": {
+          "type": "string",
+          "description": "Serialized private Google Drive file pointers, ZIP archive entry offsets, attachment provenance, and suggested matches",
+          "maxLength": 8000
+        },
+        "createdAt": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "integer"
+        }
+      },
+      "required": ["ownerId", "fingerprint", "entityType", "title", "category", "sourceType", "storageStatus", "status", "favorite", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -266,6 +354,10 @@
     "/discipleProgress/{userId}": {
       "schema": "DiscipleProgress",
       "description": "Owner-only Disciple Course Study Companion state."
+    },
+    "/bhaktiLibrary/{docId}": {
+      "schema": "BhaktiLibraryItem",
+      "description": "Owner-only metadata records for private Bhakti Library resources, Drive links, and ZIP archive entries."
     }
   }
 }

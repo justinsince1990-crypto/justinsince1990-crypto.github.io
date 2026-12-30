@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  reauthenticateWithPopup,
   onAuthStateChanged,
   signOut,
 } from 'firebase/auth';
@@ -17,6 +18,7 @@ import {
   where,
   setDoc,
   deleteDoc,
+  writeBatch,
   onSnapshot,
   getDocFromServer,
 } from 'firebase/firestore';
@@ -30,6 +32,10 @@ const OperationType = {
   GET: 'get',
   WRITE: 'write',
 };
+
+const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// Strictly in-memory OAuth token for drive.file — NEVER written to localStorage/IndexedDB/Firestore
+let driveAuthState = { token: '', expiresAt: 0, uid: '', email: '' };
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -128,7 +134,74 @@ async function ensureSignedIn() {
   return signInPromise;
 }
 
+function clearDriveToken() {
+  driveAuthState = { token: '', expiresAt: 0, uid: '', email: '' };
+}
+
+function getDriveToken() {
+  const u = auth.currentUser;
+  if (!u || !driveAuthState.token) return '';
+  if (driveAuthState.uid !== u.uid) {
+    clearDriveToken();
+    return '';
+  }
+  if (Date.now() >= driveAuthState.expiresAt - 60000) {
+    clearDriveToken();
+    return '';
+  }
+  return driveAuthState.token;
+}
+
+// Incremental, strictly per-file (drive.file) authorization tied to the EXACT same Google account
+async function requestDriveAccess() {
+  const user = await ensureSignedIn();
+  if (!user) return null;
+  const existing = getDriveToken();
+  if (existing) {
+    return { token: existing, email: driveAuthState.email || user.email || '', uid: user.uid };
+  }
+  const provider = new GoogleAuthProvider();
+  provider.addScope(DRIVE_FILE_SCOPE);
+  const customParams = { prompt: 'consent' };
+  if (user.email) customParams.login_hint = user.email;
+  provider.setCustomParameters(customParams);
+  try {
+    const res = await reauthenticateWithPopup(user, provider);
+    const cred = GoogleAuthProvider.credentialFromResult(res);
+    const token = cred && cred.accessToken ? cred.accessToken : '';
+    if (!token) {
+      throw new Error('Google Drive per-file authorization did not return an access token.');
+    }
+    const signedEmail = (res.user && res.user.email) || user.email || '';
+    if (user.email && signedEmail && user.email.toLowerCase() !== signedEmail.toLowerCase()) {
+      clearDriveToken();
+      throw new Error(`Please select your signed-in account (${user.email}) for Google Drive access.`);
+    }
+    driveAuthState = {
+      token,
+      expiresAt: Date.now() + 55 * 60 * 1000,
+      uid: user.uid,
+      email: signedEmail,
+    };
+    return { token, email: signedEmail, uid: user.uid };
+  } catch (err) {
+    const code = err && err.code ? String(err.code) : '';
+    if (code === 'auth/user-mismatch') {
+      clearDriveToken();
+      const mismatch = new Error(`Google Drive must use the same account as your Sadhana Japa profile (${user.email || 'signed-in account'}).`);
+      mismatch.code = code;
+      throw mismatch;
+    }
+    const e = new Error(err && err.message ? err.message : 'Google Drive authorization failed');
+    e.code = code;
+    e.needsStandaloneBrowser = isEmbedded() || POPUP_FALLBACK_CODES.has(code);
+    e.standaloneUrl = getStandaloneUrl();
+    throw e;
+  }
+}
+
 async function doSignOut() {
+  clearDriveToken();
   await signOut(auth);
 }
 
@@ -387,13 +460,135 @@ async function saveDisciple(theme, stateObj, opts) {
   }
 }
 
+const LIB_ENTITY_TYPES = new Set(['message', 'attachment', 'resource']);
+const LIB_CATEGORIES = new Set(['audio', 'video', 'pdf', 'image', 'link', 'scripture', 'guidance', 'note']);
+const LIB_SOURCES = new Set(['whatsapp_anjana', 'whatsapp_raj', 'whatsapp_gita_group', 'drive', 'share_target', 'manual']);
+const LIB_STORAGE = new Set(['archived_verified', 'upload_pending', 'archive_entry', 'offline_local', 'cloud_only', 'import_incomplete']);
+const LIB_STATUSES = new Set(['inbox', 'saved', 'archived']);
+
+function buildLibraryPayload(user, item) {
+  const rawFp = String((item && item.fingerprint) || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const fp = rawFp.length >= 8 ? rawFp.slice(0, 80) : `res_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const now = Date.now();
+  const created = Number(item && item.createdAt) > 0 ? Math.round(Number(item.createdAt)) : now;
+  const originTs = Number(item && item.originTimestamp) > 0 ? Math.round(Number(item.originTimestamp)) : 0;
+  const originDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String((item && item.originDate) || '')) ? String(item.originDate) : '';
+  const refs = Array.isArray(item && item.scriptureRefs)
+    ? item.scriptureRefs.slice(0, 20).map((s) => String(s || '').trim().slice(0, 40)).filter(Boolean)
+    : [];
+  const tags = Array.isArray(item && item.tags)
+    ? item.tags.slice(0, 20).map((s) => String(s || '').trim().slice(0, 40)).filter(Boolean)
+    : [];
+  const docId = `${user.uid}_${fp}`;
+  const payload = {
+    ownerId: user.uid,
+    fingerprint: fp,
+    entityType: LIB_ENTITY_TYPES.has(item && item.entityType) ? item.entityType : 'resource',
+    title: String((item && item.title) || 'Untitled resource').trim().slice(0, 240) || 'Untitled resource',
+    category: LIB_CATEGORIES.has(item && item.category) ? item.category : 'note',
+    sourceType: LIB_SOURCES.has(item && item.sourceType) ? item.sourceType : 'manual',
+    sourceLabel: String((item && item.sourceLabel) || '').trim().slice(0, 120),
+    sender: String((item && item.sender) || '').trim().slice(0, 80),
+    originDate,
+    originTimestamp: originTs,
+    excerpt: String((item && item.excerpt) || '').slice(0, 2500),
+    url: String((item && item.url) || '').trim().slice(0, 1000),
+    scriptureRefs: refs,
+    tags,
+    storageStatus: LIB_STORAGE.has(item && item.storageStatus) ? item.storageStatus : 'archived_verified',
+    status: LIB_STATUSES.has(item && item.status) ? item.status : 'saved',
+    favorite: !!(item && item.favorite),
+    notes: String((item && item.notes) || '').slice(0, 1500),
+    metaJson: String((item && item.metaJson) || '{}').slice(0, 8000),
+    createdAt: created,
+    updatedAt: now,
+  };
+  return { docId, payload };
+}
+
+function subscribeLibrary(user, handlers) {
+  if (!user) return () => {};
+  const uid = user.uid;
+  return onSnapshot(
+    query(collection(db, 'bhaktiLibrary'), where('ownerId', '==', uid)),
+    (snap) => {
+      const items = [];
+      snap.forEach((d) => {
+        items.push({ id: d.id, ...d.data() });
+      });
+      items.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+      if (handlers.onItems) handlers.onItems(items, snap.metadata);
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'bhaktiLibrary');
+      } catch (wrapped) {
+        if (handlers.onError) handlers.onError(wrapped);
+      }
+    }
+  );
+}
+
+async function saveLibraryItem(item, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
+  if (!user) return null;
+  const { docId, payload } = buildLibraryPayload(user, item);
+  const path = `bhaktiLibrary/${docId}`;
+  try {
+    await setDoc(doc(db, 'bhaktiLibrary', docId), payload);
+    return { id: docId, ...payload };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+async function saveLibraryBatch(items, opts) {
+  const user = (opts && opts.silent) ? auth.currentUser : await ensureSignedIn();
+  if (!user || !Array.isArray(items) || !items.length) return [];
+  const saved = [];
+  const CHUNK = 350;
+  for (let i = 0; i < items.length; i += CHUNK) {
+    const slice = items.slice(i, i + CHUNK);
+    const batch = writeBatch(db);
+    const built = [];
+    for (const it of slice) {
+      const { docId, payload } = buildLibraryPayload(user, it);
+      batch.set(doc(db, 'bhaktiLibrary', docId), payload);
+      built.push({ id: docId, ...payload });
+    }
+    try {
+      await batch.commit();
+      saved.push(...built);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'bhaktiLibrary');
+    }
+  }
+  return saved;
+}
+
+async function deleteLibraryItem(docId) {
+  const user = await ensureSignedIn();
+  if (!user || !docId) return;
+  const path = `bhaktiLibrary/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'bhaktiLibrary', docId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 const SadhanaCloud = {
   OperationType,
   auth,
   db,
+  firebaseApiKey: firebaseConfig.apiKey || '',
+  firebaseProjectNumber: firebaseConfig.projectNumber || '',
   getStandaloneUrl,
   isEmbedded,
   ensureSignedIn,
+  requestDriveAccess,
+  getDriveToken,
+  clearDriveToken,
   signOut: doSignOut,
   watchAuth,
   subscribeSadhana,
@@ -404,6 +599,10 @@ const SadhanaCloud = {
   deleteQuestion,
   subscribeDisciple,
   saveDisciple,
+  subscribeLibrary,
+  saveLibraryItem,
+  saveLibraryBatch,
+  deleteLibraryItem,
   get currentUser() {
     return auth.currentUser;
   },

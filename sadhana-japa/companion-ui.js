@@ -579,6 +579,9 @@
         '<div class="small" style="margin-bottom:8px">Opening an external reader saves where you tapped—study is only marked complete when you confirm it.</div>' +
         books.map(function (b, i) {
           var url = SC.scriptureUrl(b);
+          var relCount = (root.BL && root.BhaktiLibraryUI)
+            ? root.BL.relatedToBook(root.BhaktiLibraryUI.allLibraryItems(), b).length
+            : 0;
           return '<div class="jentry" style="cursor:default">' +
             '<div class="jentry-hd"><b>' + esc(b.title) + '</b><span class="pill' + (b.lastConfirmedDate === t.date ? ' done' : '') + '">' +
               (b.lastConfirmedDate === t.date ? 'Studied today ✓' : (b.loc ? esc(b.loc) : 'Not started')) + '</span></div>' +
@@ -591,6 +594,7 @@
             '<div class="row" style="margin:7px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
               '<a class="btn xs" target="_blank" rel="noopener" data-bopen="' + i + '" href="' + esc(url) + '">Open reader ↗</a>' +
               '<button type="button" class="btn xs p" data-bconf="' + i + '">✓ Confirm study</button>' +
+              (relCount > 0 ? '<button type="button" class="btn xs" data-brel="' + i + '">📚 ' + relCount + ' in Library</button>' : '') +
               '<button type="button" class="btn xs" data-bedit="' + i + '">Edit</button>' +
             '</div>' +
           '</div>';
@@ -624,6 +628,12 @@
       };
 
       scBox.onclick = function (e) {
+        var rel = e.target.closest('[data-brel]');
+        if (rel && root.BhaktiLibraryUI) {
+          var rb = st.scriptures[+rel.dataset.brel];
+          if (rb) root.BhaktiLibraryUI.filterByBook(rb);
+          return;
+        }
         var op = e.target.closest('[data-bopen]');
         if (op) {
           var bk = st.scriptures[+op.dataset.bopen];
@@ -708,73 +718,9 @@
         '</div>';
     }
 
-    // 3. Searchable Personal Reference Library
-    var rlCard = $('refLibCard');
-    if (rlCard) {
-      var results = SC.searchReferenceLibrary(SL.PRAYER_CARDS || [], st.refLibrary, S.anjana || [], ui.refQuery);
-      var showing = ui.refQuery.trim() ? results.slice(0, 18) : results.filter(function (r) { return r.kind !== 'prayer'; }).slice(0, 10);
-      rlCard.innerHTML =
-        '<div class="card-hd"><b>📚 Personal Reference Library</b><button type="button" class="btn xs" id="addRefBtn">+ Add note</button></div>' +
-        '<div class="small" style="margin-bottom:6px">Search prayers, Śrīla Prabhupāda teachings, mentor guidance, scripture passages, and realizations.</div>' +
-        '<input type="text" id="refSearchIn" placeholder="Search prayers, verses, guidance, or teachings…" value="' + esc(ui.refQuery) + '">' +
-        '<div id="refResults" style="margin-top:8px">' +
-        (showing.length ? showing.map(function (r) {
-          var badge = r.kind === 'prayer' ? 'Prayer' : r.kind === 'guidance' ? 'Mentor guidance' : r.kind;
-          return '<div class="jentry" ' + (r.kind === 'prayer' ? 'data-jump-prayer="' + esc(r.id) + '"' : 'style="cursor:default"') + '>' +
-            '<div class="jentry-hd"><b>' + esc(r.title) + '</b><span class="mtag">' + esc(badge) + '</span></div>' +
-            (r.source ? '<div class="small">' + esc(r.source) + '</div>' : '') +
-            (r.body && r.kind !== 'prayer' ? '<div class="small" style="margin-top:3px;color:var(--text);white-space:pre-wrap">' + esc(r.body) + '</div>' : '') +
-            (r.kind !== 'prayer' && r.kind !== 'guidance' ? '<div style="margin-top:5px"><button type="button" class="btn xs" data-refdel="' + esc(r.id) + '">Remove</button></div>' : '') +
-          '</div>';
-        }).join('') : '<div class="small">' + (ui.refQuery.trim() ? 'No matching references.' : 'Save favorite teachings, verses, or personal realizations here.') + '</div>') +
-        '</div>';
-
-      $('refSearchIn').addEventListener('input', function () {
-        ui.refQuery = this.value;
-        var pos = this.selectionStart;
-        renderStudyExtras();
-        var el = $('refSearchIn');
-        if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
-      });
-      $('addRefBtn').onclick = function () {
-        A.dialog(
-          '<b>📚 Add to Reference Library</b>' +
-          '<label class="f"><span>Category</span><select id="rfCat"><option value="Prabhupāda teaching">Śrīla Prabhupāda teaching</option><option value="Scripture passage">Scripture passage</option><option value="Personal realization">Personal realization</option><option value="Mantra / prayer">Mantra / prayer</option></select></label>' +
-          '<label class="f"><span>Title</span><input type="text" id="rfTitle" placeholder="e.g. Chanting without offense"></label>' +
-          '<label class="f"><span>Source / reference (optional)</span><input type="text" id="rfSrc" placeholder="e.g. BG 6.35 purport"></label>' +
-          '<label class="f"><span>Text / notes</span><textarea id="rfBody" style="min-height:90px;font-family:var(--sans)" placeholder="Paste or write the teaching…"></textarea></label>',
-          function (f) {
-            var title = f.querySelector('#rfTitle').value.trim();
-            var body = f.querySelector('#rfBody').value.trim();
-            if (!title && !body) return;
-            st.refLibrary.unshift({
-              id: makeId('ref'),
-              category: f.querySelector('#rfCat').value,
-              title: title || 'Saved note',
-              source: f.querySelector('#rfSrc').value.trim(),
-              body: body,
-              added: t.date
-            });
-            A.persistProfile();
-            renderStudyExtras();
-            A.toast('Saved to Reference Library 🙏');
-          }
-        );
-      };
-      $('refResults').onclick = function (e) {
-        var jp = e.target.closest('[data-jump-prayer]');
-        if (jp) {
-          var card = document.querySelector('details[data-prayer="' + jp.dataset.jumpPrayer + '"]');
-          if (card) { card.classList.remove('hide'); card.open = true; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-          return;
-        }
-        var dl = e.target.closest('[data-refdel]');
-        if (dl) {
-          st.refLibrary = (st.refLibrary || []).filter(function (x) { return x.id !== dl.dataset.refdel; });
-          A.persistProfile();
-          renderStudyExtras();
-        }
-      };
+    // 3. Private Bhakti Library (delegated to BhaktiLibraryUI, non-destructively preserving legacy refLibrary)
+    if (root.BhaktiLibraryUI) {
+      root.BhaktiLibraryUI.render();
     }
   }
 
@@ -1186,7 +1132,9 @@
         var b = e.target.closest('[data-obs]');
         if (!b) return;
         var kind = b.dataset.obs;
-        var md = SC.buildObsidianExport(kind, A.getState(), A.getDisciple(), SL);
+        var md = (kind === 'library' && root.BL && root.BhaktiLibraryUI)
+          ? root.BL.buildLibraryObsidianMarkdown(root.BhaktiLibraryUI.allLibraryItems(), A.getState().today.date)
+          : SC.buildObsidianExport(kind, A.getState(), A.getDisciple(), SL);
         var fname = 'sadhana-' + kind + '-' + A.getState().today.date + '.md';
         A.shareOrDownload(fname, md, 'text/markdown', 'Obsidian ' + kind, function () {
           A.toast('Obsidian Markdown ready 🙏');

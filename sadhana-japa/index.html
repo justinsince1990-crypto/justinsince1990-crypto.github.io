@@ -776,6 +776,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
         <button class="btn s" type="button" data-obs="weekly">🪷 Weekly &amp; review (.md)</button>
         <button class="btn s" type="button" data-obs="guidance">🙏 Mentor guidance (.md)</button>
         <button class="btn s" type="button" data-obs="scripture">📖 Scripture study (.md)</button>
+        <button class="btn s" type="button" data-obs="library">📚 Bhakti Library (.md)</button>
       </div>
     </div>
     <div class="card">
@@ -839,6 +840,10 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 <script src="../shared/cloud-sync.js"></script>
 <script src="./companion-logic.js"></script>
 <script src="./companion-ui.js"></script>
+<script src="./library-logic.js"></script>
+<script src="./zip-reader.js"></script>
+<script src="./drive-client.js"></script>
+<script src="./library-ui.js"></script>
 <script>
 /* Sadhana Japa core logic: pure functions, testable in node */
 var SL = (function () {
@@ -1968,11 +1973,12 @@ const GITA_VERSES = [[2,7],[2,12],[2,13],[2,14],[2,20],[2,22],[2,23],[2,27],[2,4
 var $=function(id){return document.getElementById(id)};
 var Cloud=window.SadhanaCloud||null;
 var Companion=window.SadhanaCompanion||null;
+var LibraryUI=window.BhaktiLibraryUI||null;
 var LOCAL_CP_KEY='sj_local_checkpoint_v1';
 var AUDIO_POS_KEY='sj_audio_pos_v1';
-var S, discipleState=null, activeView='japa', lastMoreView='set', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
+var S, discipleState=null, libraryItems=[], activeView='japa', lastMoreView='set', calType='weekday', wakeLock=null, actx=null, notifTimers=[], chimed={}, calMonth=null, planEditType='weekday', editingHoly=-1;
 var selectedHistDate=null, guideFilterMode='all', qFilterMode='all', journalQuery='', auHaveIds={}, activeAudio=null;
-var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, unsubDisciple=null, syncState='out', seededUid=null, beadFlushTimer=null;
+var lastTapMs=0, hTimerStart=null, hTimerInt=null, unsubCloud=null, unsubDisciple=null, unsubLibrary=null, syncState='out', seededUid=null, beadFlushTimer=null;
 var pendingSwWorker=null, lastAppliedCtx=null, guestDirty=false, localDirtyAt=0;
 var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 var MONTHS_L=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -2060,6 +2066,7 @@ function initState(){
   if(!S.settings.plans)S.settings.plans=SL.defaultPlans();
   if(!S.settings.dayTypes)S.settings.dayTypes={};
   if(!discipleState)discipleState=loadLocalDiscipleFallback();
+  if(!(Cloud&&Cloud.currentUser)&&LibraryUI)libraryItems=LibraryUI.loadGuestLibrary();
   var cp=readLocalCheckpoint();
   if(cp){
     if(cp.timeZone)S.settings.timeZone=cp.timeZone;
@@ -2255,6 +2262,52 @@ function removeQuestionCloud(id){
   setSyncUi('busy');
   return Cloud.deleteQuestion(id).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
+function upsertLocalLibraryItem(item){
+  var fp=item&&item.fingerprint;
+  var existing=fp?(libraryItems||[]).find(function(x){return x&&x.fingerprint===fp}):null;
+  var now=Date.now();
+  var merged=Object.assign({},existing||{},item,{
+    createdAt:(existing&&existing.createdAt)||(item&&item.createdAt)||now,
+    updatedAt:now
+  });
+  if(!merged.id)merged.id=(Cloud&&Cloud.currentUser)?(Cloud.currentUser.uid+'_'+merged.fingerprint):('guest_'+merged.fingerprint);
+  var idx=(libraryItems||[]).findIndex(function(x){return x&&(x.id===merged.id||(fp&&x.fingerprint===fp))});
+  if(idx>=0)libraryItems[idx]=merged;else libraryItems.unshift(merged);
+  return merged;
+}
+function persistLibraryItem(item){
+  var merged=upsertLocalLibraryItem(item);
+  if(!(Cloud&&Cloud.currentUser)){
+    if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    return Promise.resolve(merged);
+  }
+  setSyncUi('busy');
+  return Cloud.saveLibraryItem(merged,{silent:true}).then(function(saved){
+    setSyncUi(navigator.onLine?'ok':'off');
+    return saved||merged;
+  }).catch(function(e){handleCloudErr(e);throw e});
+}
+function persistLibraryBatch(items){
+  var list=(items||[]).map(upsertLocalLibraryItem);
+  if(!(Cloud&&Cloud.currentUser)){
+    if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    return Promise.resolve(list);
+  }
+  setSyncUi('busy');
+  return Cloud.saveLibraryBatch(list,{silent:true}).then(function(saved){
+    setSyncUi(navigator.onLine?'ok':'off');
+    return saved||list;
+  }).catch(function(e){handleCloudErr(e);throw e});
+}
+function removeLibraryItemCloud(docId){
+  libraryItems=(libraryItems||[]).filter(function(x){return !x||x.id!==docId});
+  if(!(Cloud&&Cloud.currentUser)){
+    if(LibraryUI)LibraryUI.saveGuestLibrary(libraryItems);
+    return Promise.resolve(true);
+  }
+  setSyncUi('busy');
+  return Cloud.deleteLibraryItem(docId).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
+}
 function applyCloudProfile(data){
   if(!data)return;
   var st=S.settings;
@@ -2388,9 +2441,11 @@ function attachCloud(){
   Cloud.watchAuth(function(user){
     if(unsubCloud){unsubCloud();unsubCloud=null}
     if(unsubDisciple){unsubDisciple();unsubDisciple=null}
+    if(unsubLibrary){unsubLibrary();unsubLibrary=null}
     if(!user){
       seededUid=null;
       discipleState=loadLocalDiscipleFallback();
+      libraryItems=LibraryUI?LibraryUI.loadGuestLibrary():[];
       initState();
       setSyncUi('out','Sign in');
       renderAll();
@@ -2427,7 +2482,7 @@ function attachCloud(){
     });
     if(Cloud.subscribeDisciple){
       unsubDisciple=Cloud.subscribeDisciple(user,{
-        onData:function(d){
+        onState:function(d){
           if(d&&d.stateJson){try{discipleState=JSON.parse(d.stateJson)}catch(e){}}
           if(activeView==='guide'&&Companion)Companion.renderStudyExtras();
           if(activeView==='japa'&&Companion)Companion.renderTodayExtras();
@@ -2435,6 +2490,15 @@ function attachCloud(){
           if(activeView==='mentors'&&Companion)Companion.renderMentors();
         },
         onError:function(){}
+      });
+    }
+    if(Cloud.subscribeLibrary){
+      unsubLibrary=Cloud.subscribeLibrary(user,{
+        onItems:function(items){
+          libraryItems=items||[];
+          if(activeView==='guide')renderGuide();
+        },
+        onError:function(err){handleCloudErr(err)}
       });
     }
   });
@@ -3387,7 +3451,7 @@ function bind(){
     ensureAuth();
   };
   $('sAcctBtn').onclick=function(){ensureAuth()};
-  $('sSignOutBtn').onclick=function(){if(!Cloud)return;clearLocalCheckpoint();Cloud.signOut().then(function(){toast('Signed out · local checkpoint cleared')}).catch(handleCloudErr)};
+  $('sSignOutBtn').onclick=function(){if(!Cloud)return;clearLocalCheckpoint();if(LibraryUI)LibraryUI.clearGuestLibrary();Cloud.signOut().then(function(){toast('Signed out · local checkpoint cleared')}).catch(handleCloudErr)};
   $('authFallbackClose').onclick=hideAuthFallback;
 
   $('moreSubNav').onclick=function(e){
@@ -3654,7 +3718,7 @@ function bind(){
   }
   document.addEventListener('visibilitychange',function(){
     if(document.visibilityState==='hidden')flushOnLeave();
-    if(document.visibilityState==='visible'){checkDay();renderView(activeView);requestWake();flushPendingSwPrompt()}
+    if(document.visibilityState==='visible'){checkDay();renderView(activeView);requestWake();flushPendingSwPrompt();if(LibraryUI&&!isChantingActive())LibraryUI.checkShareTargetOnLoad()}
   });
   window.addEventListener('pagehide',flushOnLeave);
   setInterval(applyTheme,60000);
@@ -3688,6 +3752,25 @@ if(Companion){
     persistQuestion:persistQuestion,
     saveQuestionItem:persistQuestion,
     deleteQuestionItem:removeQuestionCloud
+  });
+}
+if(LibraryUI){
+  LibraryUI.init({
+    SL:SL,
+    getState:function(){return S},
+    getLibraryItems:function(){return libraryItems},
+    todayKey:todayKey,
+    nice:nice,
+    toast:toast,
+    dialog:dialog,
+    show:show,
+    renderJapa:renderJapa,
+    persistProfile:persistProfile,
+    persistDay:persistDay,
+    saveQuestionItem:persistQuestion,
+    saveLibraryItem:persistLibraryItem,
+    saveLibraryBatch:persistLibraryBatch,
+    deleteLibraryItem:removeLibraryItemCloud
   });
 }
 bind();renderAll();attachCloud();scheduleNotifs();auEnsureDocks();auRefresh();

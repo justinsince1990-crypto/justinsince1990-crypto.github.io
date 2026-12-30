@@ -1,0 +1,1237 @@
+/* Sadhana Japa — Calm Private Bhakti Library UI (Study Section)
+   Search, Recent, Favorites, Study-Related, Optional Review Queue, Per-File Google Drive Picker,
+   Remote Range ZIP Indexing, On-Demand Entry Extraction, Resumable Uploads & Android Share Target. */
+(function (root) {
+  'use strict';
+
+  var A = null;
+  var SHARE_DB = 'sjShareInbox.v1';
+  var SHARE_STORE = 'pending';
+  var GUEST_LIB_KEY = 'sj_guest_library_v1';
+
+  var ui = {
+    tab: 'recent', // recent | favorites | study | review | all
+    query: '',
+    category: 'all',
+    source: 'all',
+    limit: 8,
+    studyBookFilter: null,
+    pendingShares: [],
+    activePreviewUrl: ''
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function getBL() { return root.BL; }
+  function getDC() { return root.DriveClient; }
+  function getZR() { return root.ZipReader; }
+  function getSL() { return A && A.SL; }
+
+  function fmtSize(bytes) {
+    var b = Number(bytes || 0);
+    if (!b) return '';
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return Math.round(b / 1024) + ' KB';
+    return (b / 1048576).toFixed(1) + ' MB';
+  }
+
+  /* ---------- Share Target IndexedDB Helpers (Never purge before verified cloud save!) ---------- */
+  function openShareDb() {
+    return new Promise(function (resolve, reject) {
+      if (!('indexedDB' in root)) { resolve(null); return; }
+      var req = indexedDB.open(SHARE_DB, 1);
+      req.onupgradeneeded = function () {
+        if (!req.result.objectStoreNames.contains(SHARE_STORE)) {
+          req.result.createObjectStore(SHARE_STORE, { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function listPendingShares() {
+    return openShareDb().then(function (db) {
+      if (!db) return [];
+      return new Promise(function (resolve) {
+        var tx = db.transaction(SHARE_STORE, 'readonly');
+        var st = tx.objectStore(SHARE_STORE);
+        var req = st.getAll ? st.getAll() : null;
+        if (req) {
+          req.onsuccess = function () { try { db.close(); } catch (e) {} resolve(req.result || []); };
+          req.onerror = function () { try { db.close(); } catch (e) {} resolve([]); };
+        } else {
+          try { db.close(); } catch (e) {}
+          resolve([]);
+        }
+      });
+    }).catch(function () { return []; });
+  }
+
+  function deletePendingShare(id) {
+    return openShareDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve) {
+        var tx = db.transaction(SHARE_STORE, 'readwrite');
+        tx.objectStore(SHARE_STORE).delete(id);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
+      });
+    }).catch(function () {});
+  }
+
+  /* ---------- Guest Local Fallback (small metadata only) ---------- */
+  function loadGuestLibrary() {
+    try {
+      var raw = localStorage.getItem(GUEST_LIB_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveGuestLibrary(items) {
+    try {
+      localStorage.setItem(GUEST_LIB_KEY, JSON.stringify((items || []).slice(0, 120)));
+    } catch (e) {}
+  }
+  function clearGuestLibrary() {
+    try { localStorage.removeItem(GUEST_LIB_KEY); } catch (e) {}
+  }
+
+  /* ---------- Combined Non-Destructive View (Firestore bhaktiLibrary + Legacy refLibrary) ---------- */
+  function allLibraryItems() {
+    var BL = getBL();
+    var primary = (A && A.getLibraryItems ? A.getLibraryItems() : []) || [];
+    var seen = {};
+    primary.forEach(function (it) { if (it && it.fingerprint) seen[it.fingerprint] = true; });
+    var S = A && A.getState ? A.getState() : null;
+    var legacy = (S && S.settings && Array.isArray(S.settings.refLibrary)) ? S.settings.refLibrary : [];
+    var merged = primary.slice();
+    legacy.forEach(function (r) {
+      if (!r || !r.id) return;
+      var fp = 'leg_' + String(r.id).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (seen[fp]) return;
+      merged.push({
+        id: 'legacy:' + r.id,
+        legacyId: r.id,
+        fingerprint: fp,
+        entityType: 'resource',
+        title: r.title || 'Saved note',
+        category: (r.category || '').toLowerCase().indexOf('scripture') >= 0 ? 'scripture' : 'note',
+        sourceType: 'manual',
+        sourceLabel: r.category || 'Reference Library',
+        sender: r.source || '',
+        originDate: r.added || '',
+        originTimestamp: 0,
+        excerpt: r.body || '',
+        url: '',
+        scriptureRefs: BL ? BL.extractScriptureRefs((r.title || '') + ' ' + (r.source || '') + ' ' + (r.body || '')) : [],
+        tags: [r.category || 'reference'],
+        storageStatus: 'archived_verified',
+        status: 'saved',
+        favorite: false,
+        notes: '',
+        metaJson: '{}',
+        createdAt: 1,
+        updatedAt: 1
+      });
+    });
+    return merged;
+  }
+
+  function currentStudyTokens() {
+    if (ui.studyBookFilter) return ui.studyBookFilter.tokens;
+    var S = A && A.getState ? A.getState() : null;
+    var books = (S && S.settings && S.settings.scriptures) || [];
+    var tokens = [];
+    books.forEach(function (b) {
+      if (b && b.loc) {
+        if (b.id === 'bg') tokens.push('bg ', 'bhagavad', 'gita', 'gītā');
+        else if (b.id === 'sb') tokens.push('sb ', 'bhagavatam', 'bhāgavatam');
+        else if (b.id === 'cc') tokens.push('cc ', 'caitanya');
+        else if (b.id === 'nod') tokens.push('nod', 'nectar of devotion');
+        else tokens.push(String(b.title || '').toLowerCase().slice(0, 12));
+      }
+    });
+    return tokens;
+  }
+
+  function revokePreviewUrl() {
+    if (ui.activePreviewUrl) {
+      try { URL.revokeObjectURL(ui.activePreviewUrl); } catch (e) {}
+      ui.activePreviewUrl = '';
+    }
+  }
+
+  /* ---------- Main Calm Bhakti Library Renderer (#refLibCard inside Study) ---------- */
+  function render() {
+    var box = $('refLibCard');
+    if (!box || !A || !getBL()) return;
+    var BL = getBL(), SL = getSL();
+    var all = allLibraryItems();
+    var reviewCount = BL.filterLibrary(all, { tab: 'review' }).length + ui.pendingShares.length;
+    var filtered = BL.filterLibrary(all, {
+      tab: ui.tab,
+      query: ui.query,
+      category: ui.category,
+      source: ui.source,
+      studyTokens: currentStudyTokens()
+    });
+
+    // When searching, also show matching prayers & mentor guidance calmly below
+    var prayerHits = [];
+    if (ui.query.trim().length >= 2 && SL && SL.PRAYER_CARDS) {
+      var qLow = ui.query.trim().toLowerCase();
+      prayerHits = SL.PRAYER_CARDS.filter(function (p) {
+        return (p.title + ' ' + p.id).toLowerCase().indexOf(qLow) >= 0;
+      }).slice(0, 4);
+    }
+
+    var shown = filtered.slice(0, ui.limit);
+    var hasMore = filtered.length > shown.length;
+
+    var html =
+      '<div class="card-hd">' +
+        '<b>📚 Bhakti Library</b>' +
+        '<div style="display:flex;gap:5px;align-items:center">' +
+          '<button type="button" class="btn xs p" id="blAddMenuBtn">+ Add / Import</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="small" style="margin-bottom:8px">Private searchable archive of devotional audio, PDFs, links, scripture notes, and mentor guidance. Large files stay in Google Drive (0 KB on phone).</div>';
+
+    // Pending Share Target banner (if any staged file awaits Drive upload/confirmation)
+    if (ui.pendingShares.length) {
+      html += '<div class="banner" style="margin:0 0 8px">' +
+        '<b>📥 ' + ui.pendingShares.length + ' shared item' + (ui.pendingShares.length === 1 ? '' : 's') + ' from WhatsApp ready</b>' +
+        '<div class="small" style="margin-top:2px">Temporary copies stay safe until you confirm saving or uploading to Drive.</div>' +
+        '<div class="row" style="margin:6px 0 0;justify-content:flex-start;gap:6px">' +
+          '<button type="button" class="btn xs p" id="blOpenPendingShare">Review shared item</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    // Search box
+    html += '<input type="text" id="blSearchIn" placeholder="Search audio, PDFs, BG/SB verses, Anjana, Raj, or prayers…" value="' + esc(ui.query) + '">';
+
+    // Calm primary tabs
+    html += '<div class="qchips" id="blTabs" style="margin-top:8px">' +
+      [
+        ['recent', 'Recent'],
+        ['favorites', '★ Favorites'],
+        ['study', ui.studyBookFilter ? ('📖 ' + ui.studyBookFilter.label) : '📖 Study'],
+        ['review', 'Review' + (reviewCount ? ' (' + reviewCount + ')' : '')],
+        ['all', 'All (' + all.length + ')']
+      ].map(function (t) {
+        return '<button type="button" class="chip' + (ui.tab === t[0] ? ' on' : '') + '" data-bltab="' + t[0] + '">' + esc(t[1]) + '</button>';
+      }).join('') +
+      (ui.studyBookFilter ? '<button type="button" class="chip" id="blClearBookF">✕ Clear book filter</button>' : '') +
+    '</div>';
+
+    // Progressive-disclosure Source & Category filters
+    var activeFilterCount = (ui.category !== 'all' ? 1 : 0) + (ui.source !== 'all' ? 1 : 0);
+    html += '<details style="margin:8px 0 4px"' + (activeFilterCount ? ' open' : '') + '>' +
+      '<summary class="small" style="cursor:pointer;color:var(--mute)">Filter by source or type' + (activeFilterCount ? ' (' + activeFilterCount + ' active)' : '') + '</summary>' +
+      '<div class="qchips" id="blSrcChips" style="margin-top:6px">' +
+        [['all', 'All sources'], ['whatsapp_gita_group', 'Gita Study'], ['whatsapp_anjana', 'Anjana'], ['whatsapp_raj', 'Raj'], ['drive', 'Drive'], ['share_target', 'Shared'], ['manual', 'Notes']].map(function (s) {
+          return '<button type="button" class="chip' + (ui.source === s[0] ? ' on' : '') + '" data-blsrc="' + s[0] + '">' + esc(s[1]) + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="qchips" id="blCatChips" style="margin-top:6px">' +
+        [['all', 'All types']].concat(BL.CATEGORIES.map(function (c) {
+          return [c, BL.CATEGORY_META[c].icon + ' ' + BL.CATEGORY_META[c].label];
+        })).map(function (c) {
+          return '<button type="button" class="chip' + (ui.category === c[0] ? ' on' : '') + '" data-blcat="' + c[0] + '">' + esc(c[1]) + '</button>';
+        }).join('') +
+      '</div>' +
+    '</details>';
+
+    // Prayer quick hits when searching
+    if (prayerHits.length) {
+      html += '<div style="margin-top:8px"><div class="small" style="color:var(--saf2);font-weight:600">Matching Prayers</div>' +
+        prayerHits.map(function (p) {
+          return '<div class="jentry" data-bl-prayer="' + esc(p.id) + '"><div class="jentry-hd"><b>🙏 ' + esc(p.title) + '</b><span class="mtag">Prayer</span></div></div>';
+        }).join('') + '</div>';
+    }
+
+    // Library list
+    html += '<div id="blList" style="margin-top:8px">';
+    if (!shown.length) {
+      html += '<div class="small" style="padding:6px 0">' +
+        (ui.tab === 'favorites' ? 'Star any resource to keep it handy here.'
+          : ui.tab === 'review' ? 'Your review queue is clear. Hare Krishna 🙏'
+          : ui.tab === 'study' ? 'No library items linked to your current scripture study yet. Import chats or add notes with verse references (e.g. BG 2.47).'
+          : 'Your Bhakti Library is ready. Tap “+ Add / Import” to pick files from Google Drive, index a WhatsApp study archive, or save a note.') +
+        '</div>';
+    } else {
+      html += shown.map(function (it) { return renderItemRow(it); }).join('');
+      if (hasMore) {
+        html += '<div class="row" style="justify-content:center;margin-top:8px"><button type="button" class="btn xs" id="blMoreBtn">Show more (' + (filtered.length - shown.length) + ' remaining)</button></div>';
+      }
+    }
+    html += '</div>';
+
+    box.innerHTML = html;
+    bindMainEvents(box);
+  }
+
+  function renderItemRow(it) {
+    var BL = getBL();
+    var meta = BL.parseItemMeta(it);
+    var cm = BL.CATEGORY_META[it.category] || { icon: '📝', label: it.category };
+    var sm = BL.STORAGE_META[it.storageStatus] || { label: it.storageStatus, short: it.storageStatus };
+    var safeUrl = BL.safeHref(it.url);
+    var driveLink = meta.drive && BL.safeHref(meta.drive.webViewLink);
+    var hasArchiveEntry = !!(meta.archive && meta.archive.fileId && meta.archive.entryPath);
+    var sizeStr = fmtSize((meta.drive && meta.drive.sizeBytes) || meta.sizeBytes || (meta.archive && meta.archive.uncompressedSize) || 0);
+    var sugMatch = meta.suggestedDriveMatch || null;
+
+    var prov = [it.sourceLabel || BL.SOURCE_LABELS[it.sourceType] || 'Library'];
+    if (it.sender) prov.push(it.sender);
+    if (it.originDate) prov.push(A.nice(it.originDate));
+    if (sizeStr) prov.push(sizeStr);
+
+    var refsHtml = (it.scriptureRefs || []).slice(0, 5).map(function (r) {
+      var vUrl = BL.vedabaseLinkForRef(r);
+      return vUrl
+        ? '<a class="mtag" target="_blank" rel="noopener" href="' + esc(vUrl) + '" style="text-decoration:none">📖 ' + esc(r) + ' ↗</a>'
+        : '<span class="mtag">📖 ' + esc(r) + '</span>';
+    }).join('');
+
+    var actionsHtml = '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:5px">';
+    if (driveLink) {
+      actionsHtml += '<a class="btn xs p" target="_blank" rel="noopener" href="' + esc(driveLink) + '">↗ Open in Drive</a>';
+      if (meta.drive && meta.drive.fileId && (it.category === 'audio' || it.category === 'image' || it.category === 'pdf')) {
+        actionsHtml += '<button type="button" class="btn xs" data-bl-stream="' + esc(it.id) + '">▶ Preview</button>';
+      }
+    } else if (hasArchiveEntry) {
+      actionsHtml += '<button type="button" class="btn xs p" data-bl-extract-preview="' + esc(it.id) + '">▶ Retrieve from ZIP</button>';
+      actionsHtml += '<button type="button" class="btn xs" data-bl-extract-drive="' + esc(it.id) + '">☁️ Save standalone to Drive</button>';
+    } else if (safeUrl) {
+      actionsHtml += '<a class="btn xs p" target="_blank" rel="noopener" href="' + esc(safeUrl) + '">↗ Open link</a>';
+    }
+    if (it.category === 'audio' || it.category === 'video') {
+      actionsHtml += '<button type="button" class="btn xs" data-bl-hear="' + esc(it.id) + '">🎧 Log hearing</button>';
+    }
+    if (it.category === 'guidance' || it.sourceType === 'whatsapp_anjana' || it.sourceType === 'whatsapp_raj') {
+      actionsHtml += '<button type="button" class="btn xs" data-bl-guidance="' + esc(it.id) + '">🙏 To Guidance</button>';
+    }
+    actionsHtml += '<button type="button" class="btn xs" data-bl-sankalpa="' + esc(it.id) + '">🌅 Sankalpa</button>';
+    actionsHtml += '<button type="button" class="btn xs" data-bl-edit="' + esc(it.id) + '">Edit</button>';
+    actionsHtml += '</div>';
+
+    var sugHtml = '';
+    if (sugMatch && sugMatch.fileId) {
+      sugHtml = '<div class="soft-card" style="margin:6px 0;padding:8px 10px">' +
+        '<div class="small"><b>Possible Drive match (filename only):</b> ' + esc(sugMatch.name) + (sugMatch.sizeBytes ? ' · ' + fmtSize(sugMatch.sizeBytes) : '') + '</div>' +
+        '<div class="row" style="margin:5px 0 0;justify-content:flex-start;gap:6px">' +
+          '<button type="button" class="btn xs p" data-bl-confirm-match="' + esc(it.id) + '">✓ Confirm link</button>' +
+          '<button type="button" class="btn xs" data-bl-dismiss-match="' + esc(it.id) + '">Not a match</button>' +
+        '</div>' +
+      '</div>';
+    }
+
+    return '<div class="jentry" style="cursor:default">' +
+      '<div class="jentry-hd" style="align-items:flex-start">' +
+        '<div style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title) + '</b></div>' +
+        '<button type="button" class="btn xs" data-bl-fav="' + esc(it.id) + '" aria-label="Toggle favorite" style="flex:none;padding:2px 8px">' + (it.favorite ? '★' : '☆') + '</button>' +
+      '</div>' +
+      '<div class="small" style="margin-top:2px">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (it.storageStatus === 'archived_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span></div>' +
+      (refsHtml ? '<div style="margin-top:4px">' + refsHtml + '</div>' : '') +
+      (it.excerpt ? '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap">' + esc(it.excerpt.length > 260 ? (it.excerpt.slice(0, 257) + '…') : it.excerpt) + '</div>' : '') +
+      (it.notes ? '<div class="small" style="margin-top:3px;color:var(--saf2)">Note: ' + esc(it.notes) + '</div>' : '') +
+      sugHtml +
+      actionsHtml +
+    '</div>';
+  }
+
+  function findItem(id) {
+    return allLibraryItems().find(function (x) { return x && x.id === id; }) || null;
+  }
+
+  function bindMainEvents(box) {
+    var searchEl = $('blSearchIn');
+    if (searchEl) {
+      searchEl.addEventListener('input', function () {
+        ui.query = this.value;
+        ui.limit = 8;
+        var pos = this.selectionStart;
+        render();
+        var el = $('blSearchIn');
+        if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+      });
+    }
+    var addBtn = $('blAddMenuBtn');
+    if (addBtn) addBtn.onclick = openAddImportMenu;
+    var penBtn = $('blOpenPendingShare');
+    if (penBtn) penBtn.onclick = function () { if (ui.pendingShares[0]) openShareReviewDialog(ui.pendingShares[0]); };
+    var clrBook = $('blClearBookF');
+    if (clrBook) clrBook.onclick = function () { ui.studyBookFilter = null; render(); };
+
+    var tabs = $('blTabs');
+    if (tabs) {
+      tabs.onclick = function (e) {
+        var b = e.target.closest('[data-bltab]');
+        if (!b) return;
+        ui.tab = b.dataset.bltab;
+        ui.limit = 8;
+        render();
+      };
+    }
+    var sc = $('blSrcChips');
+    if (sc) sc.onclick = function (e) { var b = e.target.closest('[data-blsrc]'); if (!b) return; ui.source = b.dataset.blsrc; ui.limit = 8; render(); };
+    var cc = $('blCatChips');
+    if (cc) cc.onclick = function (e) { var b = e.target.closest('[data-blcat]'); if (!b) return; ui.category = b.dataset.blcat; ui.limit = 8; render(); };
+    var mb = $('blMoreBtn');
+    if (mb) mb.onclick = function () { ui.limit += 16; render(); };
+
+    box.onclick = function (e) {
+      var pr = e.target.closest('[data-bl-prayer]');
+      if (pr) {
+        var card = document.querySelector('details[data-prayer="' + pr.dataset.blPrayer + '"]');
+        if (card) { card.classList.remove('hide'); card.open = true; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        return;
+      }
+      var fav = e.target.closest('[data-bl-fav]');
+      if (fav) { toggleFavorite(fav.dataset.blFav); return; }
+      var hear = e.target.closest('[data-bl-hear]');
+      if (hear) { logHearingFromItem(hear.dataset.blHear); return; }
+      var guid = e.target.closest('[data-bl-guidance]');
+      if (guid) { promoteToGuidance(guid.dataset.blGuidance); return; }
+      var sank = e.target.closest('[data-bl-sankalpa]');
+      if (sank) { setItemAsSankalpa(sank.dataset.blSankalpa); return; }
+      var ed = e.target.closest('[data-bl-edit]');
+      if (ed) { openEditDialog(ed.dataset.blEdit); return; }
+      var str = e.target.closest('[data-bl-stream]');
+      if (str) { previewStandaloneDriveItem(str.dataset.blStream); return; }
+      var exp = e.target.closest('[data-bl-extract-preview]');
+      if (exp) { retrieveAndPreviewArchiveEntry(exp.dataset.blExtractPreview); return; }
+      var exd = e.target.closest('[data-bl-extract-drive]');
+      if (exd) { extractArchiveEntryToDrive(exd.dataset.blExtractDrive); return; }
+      var cm = e.target.closest('[data-bl-confirm-match]');
+      if (cm) { confirmSuggestedMatch(cm.dataset.blConfirmMatch, true); return; }
+      var dm = e.target.closest('[data-bl-dismiss-match]');
+      if (dm) { confirmSuggestedMatch(dm.dataset.blDismissMatch, false); return; }
+    };
+  }
+
+  /* ---------- Actions: Add / Import Menu ---------- */
+  function openAddImportMenu() {
+    var d = $('dlg'), f = $('dlgForm');
+    f.innerHTML =
+      '<b>📚 Add to Private Bhakti Library</b>' +
+      '<p class="small" style="margin:4px 0 10px">Large media stays in Google Drive. Per-file authorization (`drive.file`) never accesses or modifies your other Drive files.</p>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+        '<button type="button" class="btn p" id="amPickDrive">📂 Pick files from Google Drive</button>' +
+        '<button type="button" class="btn" id="amDriveZip">🗜️ Index a Drive WhatsApp ZIP (no full download)</button>' +
+        '<button type="button" class="btn" id="amLocalImport">📄 Import local WhatsApp .txt or .zip</button>' +
+        '<button type="button" class="btn" id="amManual">✍️ Add manual note, quote, or link</button>' +
+      '</div>' +
+      '<input type="file" id="amLocalFile" accept=".txt,.zip,text/plain,application/zip,application/x-zip-compressed" class="hide">' +
+      '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn s" value="cancel" formnovalidate>Close</button></div>';
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+
+    f.querySelector('#amPickDrive').onclick = function () { d.close(); handlePickDriveFiles(); };
+    f.querySelector('#amDriveZip').onclick = function () { d.close(); handleIndexDriveZip(); };
+    f.querySelector('#amManual').onclick = function () { d.close(); openManualAddDialog(); };
+    var lf = f.querySelector('#amLocalFile');
+    f.querySelector('#amLocalImport').onclick = function () { lf.click(); };
+    lf.onchange = function () {
+      var file = lf.files && lf.files[0];
+      if (!file) return;
+      d.close();
+      handleLocalWhatsAppFile(file);
+    };
+  }
+
+  /* ---------- Stage 2: Pick Private Drive Files & Safe Filename Matching ---------- */
+  async function handlePickDriveFiles() {
+    var DC = getDC(), BL = getBL();
+    if (!DC) { A.toast('Google Drive client unavailable'); return; }
+    try {
+      A.toast('Opening Google Drive Picker (per-file access)…');
+      var picked = await DC.pickFiles({ multiSelect: true, title: 'Select devotional files from Bhakti Archive or WhatsApp Media Archive' });
+      if (!picked || !picked.length) return;
+
+      var existing = allLibraryItems();
+      var toSave = [];
+      var verifiedLinks = 0, suggestedLinks = 0, addedNew = 0;
+
+      picked.forEach(function (df) {
+        var match = BL.matchDriveFileToLibrary(df, existing);
+        if (match.kind === 'verified' && match.item && !match.item.legacyId) {
+          var m = BL.parseItemMeta(match.item);
+          m.drive = df;
+          delete m.suggestedDriveMatch;
+          var updated = Object.assign({}, match.item, {
+            storageStatus: 'archived_verified',
+            status: 'saved',
+            metaJson: JSON.stringify(m)
+          });
+          toSave.push(updated);
+          verifiedLinks++;
+          return;
+        }
+        if (match.kind === 'suggested' && match.item && !match.item.legacyId) {
+          var m2 = BL.parseItemMeta(match.item);
+          m2.suggestedDriveMatch = df;
+          var sugUpd = Object.assign({}, match.item, {
+            metaJson: JSON.stringify(m2)
+          });
+          toSave.push(sugUpd);
+          suggestedLinks++;
+          return;
+        }
+        // New standalone Drive resource
+        var cat = BL.categorizeItem({ filename: df.name, mimeType: df.mimeType, title: df.name });
+        var refs = BL.extractScriptureRefs(df.name);
+        toSave.push({
+          fingerprint: BL.fingerprintResource({ driveFileId: df.fileId }),
+          entityType: 'resource',
+          title: BL.sanitizeText(df.name, 220),
+          category: cat,
+          sourceType: 'drive',
+          sourceLabel: 'Google Drive',
+          sender: '',
+          originDate: df.modifiedTime ? df.modifiedTime.slice(0, 10) : A.todayKey(),
+          originTimestamp: df.modifiedTime ? Date.parse(df.modifiedTime) || 0 : Date.now(),
+          excerpt: '',
+          url: '',
+          scriptureRefs: refs,
+          tags: [cat, 'drive'],
+          storageStatus: 'archived_verified',
+          status: 'saved',
+          favorite: false,
+          notes: '',
+          metaJson: JSON.stringify({ drive: df, mimeType: df.mimeType, sizeBytes: df.sizeBytes })
+        });
+        addedNew++;
+      });
+
+      await A.saveLibraryBatch(toSave);
+      var msgParts = [];
+      if (addedNew) msgParts.push(addedNew + ' added');
+      if (verifiedLinks) msgParts.push(verifiedLinks + ' matched & verified');
+      if (suggestedLinks) msgParts.push(suggestedLinks + ' suggested match in Review');
+      A.toast('Drive updated: ' + (msgParts.join(' · ') || 'saved') + ' 🙏');
+      if (suggestedLinks && !addedNew && !verifiedLinks) ui.tab = 'review';
+      render();
+    } catch (err) {
+      A.toast(err && err.message ? err.message : 'Google Drive selection canceled');
+    }
+  }
+
+  /* ---------- Stage 3: Index Drive ZIP Archive via HTTP Range Requests ---------- */
+  async function handleIndexDriveZip() {
+    var DC = getDC(), ZR = getZR();
+    if (!DC || !ZR) { A.toast('Archive reader unavailable'); return; }
+    try {
+      A.toast('Choose your study ZIP archive in Google Drive…');
+      var picked = await DC.pickFiles({ multiSelect: false, zipOnly: true, title: 'Select a WhatsApp study ZIP archive (indexed without full download)' });
+      if (!picked || !picked.length) return;
+      var zf = picked[0];
+
+      // Disaster-recovery backup guardrail (> 1 GB)
+      if (zf.sizeBytes > 1024 * 1024 * 1024) {
+        var proceed = confirm(
+          '⚠️ Disaster-Recovery Archive Guardrail\n\n' +
+          '"' + zf.name + '" is ' + (zf.sizeBytes / 1073741824).toFixed(2) + ' GB.\n\n' +
+          'Full WhatsApp media backups should stay as disaster recovery rather than bulk-imported into the Bhakti Library. Only continue if you specifically want to inspect its directory index via Range requests without downloading media.'
+        );
+        if (!proceed) return;
+      }
+
+      A.toast('Reading archive index via HTTP Range (no full download)…');
+      var reader = ZR.fromDriveRange({
+        fileId: zf.fileId,
+        name: zf.name,
+        size: zf.sizeBytes,
+        getToken: async function () {
+          var t = root.SadhanaCloud && root.SadhanaCloud.getDriveToken ? root.SadhanaCloud.getDriveToken() : '';
+          if (t) return t;
+          var auth = await root.SadhanaCloud.requestDriveAccess();
+          return auth ? auth.token : '';
+        }
+      });
+      var index = await ZR.readIndex(reader);
+      var chatText = '';
+      if (index.chatEntry) {
+        chatText = await ZR.extractTextEntry(reader, index.chatEntry);
+      }
+      openCuratedImportPreview({
+        archiveIndex: index,
+        archiveFileId: zf.fileId,
+        archiveFileName: zf.name,
+        chatText: chatText,
+        defaultSource: inferSourceFromFilename(zf.name)
+      });
+    } catch (err) {
+      if (err && err.code === 'ERR_RANGE_NOT_SUPPORTED') {
+        A.dialog(
+          '<b>Desktop Import Recommended</b>' +
+          '<p class="small" style="margin-top:6px">' + esc(err.message) + '</p>' +
+          '<p class="small">To protect your Pixel 9 memory, Sadhana Japa aborted immediately. You can select the ZIP from your computer in Study › Bhakti Library › Import local .txt or .zip, where it reads the index locally with zero RAM spike.</p>',
+          function () {}
+        );
+        return;
+      }
+      A.toast(err && err.message ? err.message : 'Could not inspect Drive archive');
+    }
+  }
+
+  /* ---------- Stage 3: Bounded-Memory Local .txt or .zip Import ---------- */
+  async function handleLocalWhatsAppFile(file) {
+    var ZR = getZR();
+    var isZip = /\.zip$/i.test(file.name || '') || /zip/i.test(file.type || '');
+    try {
+      if (isZip) {
+        if (file.size > 1024 * 1024 * 1024) {
+          var ok = confirm(
+            '⚠️ Large Disaster-Recovery Archive (' + (file.size / 1073741824).toFixed(2) + ' GB)\n\n' +
+            'Sadhana Japa will read ONLY the ZIP directory index and chat transcript without extracting media to your phone. Continue?'
+          );
+          if (!ok) return;
+        }
+        A.toast('Reading ZIP index (zero media extraction)…');
+        var reader = ZR.fromFile(file);
+        var index = await ZR.readIndex(reader);
+        var chatText = index.chatEntry ? await ZR.extractTextEntry(reader, index.chatEntry) : '';
+        openCuratedImportPreview({
+          archiveIndex: index,
+          archiveFileId: '',
+          archiveFileName: file.name,
+          chatText: chatText,
+          defaultSource: inferSourceFromFilename(file.name)
+        });
+      } else {
+        if (file.size > 25 * 1024 * 1024) {
+          A.toast('Chat text file exceeds 25 MB safe limit.');
+          return;
+        }
+        var txt = await file.text();
+        openCuratedImportPreview({
+          archiveIndex: null,
+          archiveFileId: '',
+          archiveFileName: file.name,
+          chatText: txt,
+          defaultSource: inferSourceFromFilename(file.name)
+        });
+      }
+    } catch (err) {
+      A.toast(err && err.message ? err.message : 'Could not read WhatsApp archive');
+    }
+  }
+
+  function inferSourceFromFilename(name) {
+    var low = String(name || '').toLowerCase();
+    if (low.indexOf('anjana') >= 0) return 'whatsapp_anjana';
+    if (low.indexOf('raj') >= 0) return 'whatsapp_raj';
+    return 'whatsapp_gita_group';
+  }
+
+  /* ---------- Curated Import Preview Modal (Noise Filter, Dedupe & Cherry-Pick) ---------- */
+  function openCuratedImportPreview(cfg) {
+    var BL = getBL();
+    var existingFps = {};
+    allLibraryItems().forEach(function (it) { if (it && it.fingerprint) existingFps[it.fingerprint] = true; });
+
+    var curSource = cfg.defaultSource || 'whatsapp_gita_group';
+    var hideChatter = true;
+    var filterMode = 'curated'; // curated | attachments | guidance_scripture | all
+    var parsed = null;
+    var selectedMap = {};
+
+    function recompute() {
+      parsed = BL.parseWhatsAppChat(cfg.chatText || '', {
+        sourceType: curSource,
+        sourceLabel: BL.SOURCE_LABELS[curSource],
+        archiveFileId: cfg.archiveFileId || '',
+        archiveFileName: cfg.archiveFileName || '',
+        archiveEntries: cfg.archiveIndex ? cfg.archiveIndex.entries : []
+      });
+      selectedMap = {};
+      parsed.items.forEach(function (it) {
+        var dup = !!existingFps[it.fingerprint];
+        var keep = !dup && !it.lowValue && it.storageStatus !== 'import_incomplete';
+        if (keep) selectedMap[it.fingerprint] = true;
+      });
+    }
+    recompute();
+
+    var d = $('dlg'), f = $('dlgForm');
+
+    function renderModal() {
+      var visible = parsed.items.filter(function (it) {
+        if (hideChatter && it.lowValue) return false;
+        if (filterMode === 'attachments') return it.entityType === 'attachment';
+        if (filterMode === 'guidance_scripture') return it.category === 'guidance' || it.category === 'scripture' || it.category === 'link';
+        return true;
+      });
+      var dupCount = parsed.items.filter(function (it) { return !!existingFps[it.fingerprint]; }).length;
+      var selCount = Object.keys(selectedMap).filter(function (k) { return selectedMap[k]; }).length;
+
+      var idxBanner = cfg.archiveIndex
+        ? '<div class="soft-card" style="margin:6px 0;padding:8px 10px"><b>🗜️ ' + esc(cfg.archiveFileName) + '</b>' +
+            '<div class="small">' + fmtSize(cfg.archiveIndex.size) + ' · ' + cfg.archiveIndex.totalEntries + ' entries (' + cfg.archiveIndex.mediaCount + ' media)' +
+            (cfg.archiveIndex.isZip64 ? ' · ZIP64' : '') + ' · Zero media extracted to phone ✓</div>' +
+          '</div>'
+        : '<div class="small" style="margin-bottom:6px">File: <b>' + esc(cfg.archiveFileName || 'WhatsApp chat') + '</b></div>';
+
+      f.innerHTML =
+        '<b>📥 Curated WhatsApp Import Preview</b>' +
+        idxBanner +
+        '<label class="f"><span>Source attribution</span><select id="ciSource">' +
+          [['whatsapp_gita_group', 'Bhagavad Gita Study Group'], ['whatsapp_anjana', 'Anjana (WhatsApp)'], ['whatsapp_raj', 'Raj (WhatsApp)']].map(function (o) {
+            return '<option value="' + o[0] + '"' + (curSource === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+          }).join('') +
+        '</select></label>' +
+        '<div class="small">' + parsed.items.length + ' items found · <b>' + selCount + ' selected</b>' + (dupCount ? ' · ' + dupCount + ' already in library (deduped)' : '') + '</div>' +
+        '<div class="qchips" style="margin:6px 0">' +
+          [['curated', 'All curated'], ['attachments', 'Attachments (' + parsed.stats.attachmentItems + ')'], ['guidance_scripture', 'Guidance, Links & Scripture']].map(function (m) {
+            return '<button type="button" class="chip' + (filterMode === m[0] ? ' on' : '') + '" data-cif="' + m[0] + '">' + m[1] + '</button>';
+          }).join('') +
+        '</div>' +
+        '<label class="chk" style="min-height:34px;font-size:13.5px"><input type="checkbox" id="ciHideChatter"' + (hideChatter ? ' checked' : '') + '> Hide short chatter &amp; omitted-media noise</label>' +
+        '<div class="row" style="margin:4px 0 6px;justify-content:flex-start;gap:6px">' +
+          '<button type="button" class="btn xs" id="ciSelVis">Select visible</button>' +
+          '<button type="button" class="btn xs" id="ciClrAll">Clear all</button>' +
+        '</div>' +
+        '<div style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
+        (visible.slice(0, 80).map(function (it) {
+          var dup = !!existingFps[it.fingerprint];
+          var cm = BL.CATEGORY_META[it.category] || { icon: '📝' };
+          return '<label class="chk" style="min-height:34px;font-size:13px;align-items:flex-start;padding:4px 0;border-bottom:1px solid var(--line-soft)">' +
+            '<input type="checkbox" data-cifp="' + esc(it.fingerprint) + '"' + (selectedMap[it.fingerprint] ? ' checked' : '') + (dup ? ' disabled' : '') + '>' +
+            '<span style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title.slice(0, 80)) + '</b>' +
+              (dup ? ' <span class="mtag">Already saved</span>' : '') +
+              '<div class="small">' + esc((it.sender || it.entityType) + (it.originDate ? ' · ' + it.originDate : '')) + '</div>' +
+            '</span>' +
+          '</label>';
+        }).join('') || '<div class="small">No items match this filter.</div>') +
+        (visible.length > 80 ? '<div class="small" style="padding:6px 0">Showing first 80 of ' + visible.length + ' items (all selected items will import).</div>' : '') +
+        '</div>' +
+        '<div class="row" style="margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn p" id="ciCommitBtn"' + (selCount === 0 ? ' disabled' : '') + '>Import ' + selCount + ' selected</button></div>';
+
+      f.querySelector('#ciSource').onchange = function () { curSource = this.value; recompute(); renderModal(); };
+      f.querySelector('#ciHideChatter').onchange = function () { hideChatter = this.checked; renderModal(); };
+      f.querySelectorAll('[data-cif]').forEach(function (b) {
+        b.onclick = function () { filterMode = b.dataset.cif; renderModal(); };
+      });
+      f.querySelector('#ciSelVis').onclick = function () {
+        visible.forEach(function (it) { if (!existingFps[it.fingerprint]) selectedMap[it.fingerprint] = true; });
+        renderModal();
+      };
+      f.querySelector('#ciClrAll').onclick = function () { selectedMap = {}; renderModal(); };
+      f.querySelectorAll('[data-cifp]').forEach(function (chk) {
+        chk.onchange = function () { selectedMap[chk.dataset.cifp] = chk.checked; renderModal(); };
+      });
+      f.querySelector('#ciCommitBtn').onclick = async function () {
+        var chosen = parsed.items.filter(function (it) { return !!selectedMap[it.fingerprint]; }).map(function (it) {
+          return Object.assign({}, it, { metaJson: JSON.stringify(it.meta || {}) });
+        });
+        if (!chosen.length) return;
+        f.querySelector('#ciCommitBtn').disabled = true;
+        f.querySelector('#ciCommitBtn').textContent = 'Importing…';
+        try {
+          await A.saveLibraryBatch(chosen);
+          d.close();
+          if (cfg.onImported) cfg.onImported();
+          A.toast('Imported ' + chosen.length + ' curated item' + (chosen.length === 1 ? '' : 's') + ' into Bhakti Library 🙏');
+          render();
+        } catch (err) {
+          f.querySelector('#ciCommitBtn').disabled = false;
+          f.querySelector('#ciCommitBtn').textContent = 'Retry import';
+          A.toast(err && err.message ? err.message : 'Import failed');
+        }
+      };
+    }
+
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+    renderModal();
+  }
+
+  /* ---------- On-Demand Remote Archive Entry Preview & Standalone Extraction ---------- */
+  async function retrieveAndPreviewArchiveEntry(itemId) {
+    var DC = getDC(), BL = getBL();
+    var it = findItem(itemId);
+    if (!it || !DC) return;
+    var meta = BL.parseItemMeta(it);
+    if (!meta.archive || !meta.archive.fileId) {
+      A.toast('This entry was indexed from a local ZIP. Index the ZIP from Google Drive to retrieve entries on demand.');
+      return;
+    }
+    try {
+      A.toast('Retrieving only this entry via HTTP Range…');
+      var res = await DC.extractEntryFromDriveArchive(meta.archive.fileId, meta.archive);
+      openEphemeralBlobPreview(it.title, res.blob, res.mimeType);
+    } catch (err) {
+      A.toast(err && err.message ? err.message : 'Could not retrieve archive entry');
+    }
+  }
+
+  async function extractArchiveEntryToDrive(itemId) {
+    var DC = getDC(), BL = getBL();
+    var it = findItem(itemId);
+    if (!it || !DC) return;
+    var meta = BL.parseItemMeta(it);
+    if (!meta.archive || !meta.archive.fileId) {
+      A.toast('Index the archive from Google Drive first to extract entries into Drive.');
+      return;
+    }
+    try {
+      var pickFolder = confirm('Choose a destination folder (e.g. Bhakti Archive) in Google Drive?\n\nPress OK to pick a folder, or Cancel to save in your private Drive root.');
+      var folderId = '';
+      if (pickFolder) {
+        var folders = await DC.pickFiles({ foldersOnly: true, title: 'Select destination folder (e.g. Bhakti Archive)' });
+        if (folders && folders[0]) folderId = folders[0].fileId;
+      }
+      A.toast('Extracting single entry via Range request…');
+      var res = await DC.extractEntryFromDriveArchive(meta.archive.fileId, meta.archive);
+      var uploaded = await runResumableUploadWithProgress({
+        blob: res.blob,
+        name: BL.basenameOf(meta.archive.entryPath || it.title),
+        mimeType: res.mimeType,
+        parentFolderId: folderId
+      });
+      if (!uploaded || !uploaded.verified) return;
+      meta.drive = uploaded;
+      var updated = Object.assign({}, it, {
+        storageStatus: 'archived_verified',
+        status: 'saved',
+        metaJson: JSON.stringify(meta)
+      });
+      await A.saveLibraryItem(updated);
+      A.toast('Saved & verified as standalone Drive file ✓ Original archive untouched 🙏');
+      render();
+    } catch (err) {
+      A.toast(err && err.message ? err.message : 'Extraction canceled');
+    }
+  }
+
+  async function previewStandaloneDriveItem(itemId) {
+    var DC = getDC(), BL = getBL();
+    var it = findItem(itemId);
+    if (!it || !DC) return;
+    var meta = BL.parseItemMeta(it);
+    if (!meta.drive || !meta.drive.fileId) return;
+    try {
+      A.toast('Loading private preview from Drive…');
+      var res = await DC.fetchStandaloneBlob(meta.drive.fileId);
+      openEphemeralBlobPreview(it.title, res.blob, res.meta.mimeType || meta.mimeType);
+    } catch (err) {
+      A.toast(err && err.message ? err.message : 'Could not preview file');
+    }
+  }
+
+  function openEphemeralBlobPreview(title, blob, mimeType) {
+    revokePreviewUrl();
+    ui.activePreviewUrl = URL.createObjectURL(blob);
+    var d = $('dlg'), f = $('dlgForm');
+    var m = String(mimeType || blob.type || '').toLowerCase();
+    var body = '';
+    if (m.indexOf('audio/') === 0) {
+      body = '<audio controls autoplay playsinline src="' + ui.activePreviewUrl + '" style="width:100%;margin-top:8px"></audio>';
+    } else if (m.indexOf('image/') === 0) {
+      body = '<img src="' + ui.activePreviewUrl + '" alt="' + esc(title) + '" style="max-width:100%;max-height:60vh;border-radius:12px;margin-top:8px;display:block">';
+    } else if (m.indexOf('video/') === 0) {
+      body = '<video controls playsinline src="' + ui.activePreviewUrl + '" style="max-width:100%;max-height:55vh;border-radius:12px;margin-top:8px"></video>';
+    } else {
+      body = '<div class="small" style="margin-top:8px">File retrieved safely (' + fmtSize(blob.size) + '). Tap below to view or download temporarily.</div>' +
+        '<div class="row" style="justify-content:flex-start"><a class="btn s p" target="_blank" rel="noopener" href="' + ui.activePreviewUrl + '" download="' + esc(title) + '">Open / Save temporarily</a></div>';
+    }
+    f.innerHTML = '<b>' + esc(title) + '</b><div class="small">Temporary in-memory preview · cleared when closed (0 KB stored on phone).</div>' +
+      body + '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn s p" value="cancel" formnovalidate>Close</button></div>';
+    d.onclose = function () { revokePreviewUrl(); };
+    d.returnValue = '';
+    d.showModal();
+  }
+
+  function runResumableUploadWithProgress(opts) {
+    var DC = getDC();
+    var d = $('dlg'), f = $('dlgForm');
+    f.innerHTML = '<b>☁️ Uploading to Private Google Drive</b>' +
+      '<div class="small" id="upStatus" style="margin-top:6px">Checking Drive account &amp; quota…</div>' +
+      '<div style="background:var(--track);height:10px;border-radius:999px;overflow:hidden;margin:10px 0"><div id="upBar" style="height:100%;width:0%;background:var(--saf);transition:width .2s"></div></div>' +
+      '<div class="small" id="upBytes">0%</div>';
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+
+    return DC.uploadFileResumable(Object.assign({}, opts, {
+      onProgress: function (p) {
+        var b = f.querySelector('#upBar'), s = f.querySelector('#upStatus'), bt = f.querySelector('#upBytes');
+        if (b) b.style.width = p.pct + '%';
+        if (s) s.textContent = p.pct >= 100 ? 'Verifying uploaded file in Google Drive…' : ('Uploading ' + opts.name + '…');
+        if (bt) bt.textContent = p.pct + '% (' + fmtSize(p.uploadedBytes) + ' / ' + fmtSize(p.totalBytes) + ')';
+      }
+    })).then(function (verifiedMeta) {
+      d.close();
+      return verifiedMeta;
+    }).catch(function (err) {
+      d.close();
+      throw err;
+    });
+  }
+
+  /* ---------- Stage 4: Android Share Target Review Dialog ---------- */
+  function openShareReviewDialog(rec) {
+    var BL = getBL(), DC = getDC();
+    if (!rec || !BL) return;
+    var firstFile = (rec.files && rec.files[0]) || null;
+
+    // If user shared a WhatsApp .txt or .zip directly from Android Share Sheet -> route straight to Curated Importer!
+    if (firstFile && /\.(txt|zip)$/i.test(firstFile.name || '')) {
+      handleLocalWhatsAppFile(firstFile.blob).then(function () {
+        // Delete temporary share only after import completes (handled via onImported? Keep until user dismisses or imports)
+      });
+      return;
+    }
+
+    var combinedText = [rec.text || '', rec.url || ''].filter(Boolean).join('\n').trim();
+    var urls = BL.extractUrls(combinedText);
+    var refs = BL.extractScriptureRefs((rec.title || '') + ' ' + combinedText);
+    var defTitle = BL.sanitizeText(rec.title || (firstFile && firstFile.name) || (combinedText.split('\n')[0] || 'Shared from WhatsApp'), 180);
+    var defCat = BL.categorizeItem({ filename: firstFile && firstFile.name, mimeType: firstFile && firstFile.type, title: defTitle, excerpt: combinedText, url: urls[0] || '', scriptureRefs: refs });
+
+    var d = $('dlg'), f = $('dlgForm');
+    f.innerHTML =
+      '<b>📥 Save Shared Resource</b>' +
+      '<div class="small" style="margin-top:4px">Shared from Android. Nothing is saved or purged until you confirm.</div>' +
+      (firstFile ? '<div class="soft-card" style="margin:8px 0;padding:8px 10px"><b>📎 ' + esc(firstFile.name) + '</b><div class="small">' + fmtSize(firstFile.size) + ' · Staged safely until verified in Drive</div></div>' : '') +
+      '<label class="f"><span>Title</span><input type="text" id="shTitle" value="' + esc(defTitle) + '"></label>' +
+      '<div class="grid2">' +
+        '<label class="f"><span>Category</span><select id="shCat">' +
+          BL.CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (c === defCat ? ' selected' : '') + '>' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
+        '</select></label>' +
+        '<label class="f"><span>Source</span><select id="shSrc">' +
+          [['share_target', 'WhatsApp Share'], ['whatsapp_gita_group', 'Gita Study Group'], ['whatsapp_anjana', 'Anjana'], ['whatsapp_raj', 'Raj']].map(function (s) {
+            return '<option value="' + s[0] + '">' + s[1] + '</option>';
+          }).join('') +
+        '</select></label>' +
+      '</div>' +
+      '<label class="f"><span>Text / caption</span><textarea id="shText" style="min-height:75px;font-family:var(--sans)">' + esc(combinedText) + '</textarea></label>' +
+      '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">' +
+        (firstFile ? '<button type="button" class="btn s p" id="shUploadDrive">☁️ Upload to Drive &amp; save</button>' : '') +
+        '<button type="button" class="btn s' + (firstFile ? '' : ' p') + '" id="shSaveMeta">' + (firstFile ? 'Save metadata (upload later)' : 'Save to Library') + '</button>' +
+        '<button type="button" class="btn xs" id="shDiscard">Discard share</button>' +
+      '</div>';
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+
+    async function saveRecord(driveMeta, storageStatus) {
+      var title = BL.sanitizeText(f.querySelector('#shTitle').value, 220) || defTitle;
+      var cat = f.querySelector('#shCat').value;
+      var src = f.querySelector('#shSrc').value;
+      var body = BL.sanitizeText(f.querySelector('#shText').value, 2500);
+      var itemRefs = BL.extractScriptureRefs(title + ' ' + body);
+      var itemUrls = BL.extractUrls(body);
+      var fp = driveMeta
+        ? BL.fingerprintResource({ driveFileId: driveMeta.fileId })
+        : (firstFile
+          ? BL.fingerprintAttachment({ sourceType: src, attachmentName: firstFile.name, sizeBytes: firstFile.size })
+          : BL.fingerprintResource({ sourceType: src, url: itemUrls[0] || '', title: title, excerpt: body }));
+      var item = {
+        fingerprint: fp,
+        entityType: firstFile ? 'attachment' : 'resource',
+        title: title,
+        category: cat,
+        sourceType: src,
+        sourceLabel: BL.SOURCE_LABELS[src] || 'Shared',
+        sender: src === 'whatsapp_anjana' ? 'Anjana' : src === 'whatsapp_raj' ? 'Raj' : '',
+        originDate: A.todayKey(),
+        originTimestamp: Date.now(),
+        excerpt: body,
+        url: itemUrls[0] || '',
+        scriptureRefs: itemRefs,
+        tags: [cat, 'shared'],
+        storageStatus: storageStatus,
+        status: storageStatus === 'upload_pending' ? 'inbox' : 'saved',
+        favorite: false,
+        notes: '',
+        metaJson: JSON.stringify({
+          drive: driveMeta || null,
+          attachmentName: firstFile ? firstFile.name : '',
+          sizeBytes: firstFile ? firstFile.size : 0,
+          mimeType: firstFile ? firstFile.type : ''
+        })
+      };
+      await A.saveLibraryItem(item);
+      // ONLY purge the temporary staged file once verified in Drive (or for text-only shares once saved in Firestore!)
+      if (!firstFile || (driveMeta && driveMeta.verified)) {
+        await deletePendingShare(rec.id);
+        ui.pendingShares = await listPendingShares();
+      }
+      render();
+    }
+
+    var upBtn = f.querySelector('#shUploadDrive');
+    if (upBtn && firstFile && DC) {
+      upBtn.onclick = async function () {
+        d.close();
+        try {
+          var pickFolder = confirm('Choose your Bhakti Archive folder in Google Drive?\n\nPress OK to pick a folder, or Cancel to save in your private Drive root.');
+          var folderId = '';
+          if (pickFolder) {
+            var folders = await DC.pickFiles({ foldersOnly: true, title: 'Select Bhakti Archive folder' });
+            if (folders && folders[0]) folderId = folders[0].fileId;
+          }
+          var verified = await runResumableUploadWithProgress({
+            blob: firstFile.blob,
+            name: firstFile.name,
+            mimeType: firstFile.type,
+            parentFolderId: folderId
+          });
+          if (verified && verified.verified) {
+            await saveRecord(verified, 'archived_verified');
+            A.toast('Verified in Google Drive & local temp cleared ✓ 🙏');
+          }
+        } catch (err) {
+          A.toast(err && err.message ? err.message : 'Upload interrupted — local copy kept safely');
+        }
+      };
+    }
+
+    f.querySelector('#shSaveMeta').onclick = async function () {
+      try {
+        await saveRecord(null, firstFile ? 'upload_pending' : 'archived_verified');
+        d.close();
+        A.toast(firstFile ? 'Metadata saved (marked Upload pending; local file kept safe)' : 'Saved to Bhakti Library 🙏');
+      } catch (err) {
+        A.toast('Could not save right now');
+      }
+    };
+    f.querySelector('#shDiscard').onclick = async function () {
+      if (!confirm('Discard this temporary shared item?')) return;
+      await deletePendingShare(rec.id);
+      ui.pendingShares = await listPendingShares();
+      d.close();
+      render();
+    };
+  }
+
+  /* ---------- Manual Add, Edit & Ecosystem Bridges ---------- */
+  function openManualAddDialog() {
+    var BL = getBL();
+    A.dialog(
+      '<b>✍️ Add to Bhakti Library</b>' +
+      '<label class="f"><span>Title</span><input type="text" id="mlTitle" placeholder="e.g. BG 9.27 Purport or Prabhupāda lecture"></label>' +
+      '<div class="grid2">' +
+        '<label class="f"><span>Category</span><select id="mlCat">' +
+          BL.CATEGORIES.map(function (c) { return '<option value="' + c + '">' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
+        '</select></label>' +
+        '<label class="f"><span>Source / Speaker (optional)</span><input type="text" id="mlSender" placeholder="e.g. Śrīla Prabhupāda, Anjana"></label>' +
+      '</div>' +
+      '<label class="f"><span>Link (optional)</span><input type="url" id="mlUrl" placeholder="https://vedabase.io/... or YouTube URL"></label>' +
+      '<label class="f"><span>Quote, summary, or reflection</span><textarea id="mlBody" style="min-height:85px;font-family:var(--sans)" placeholder="Write or paste devotional text…"></textarea></label>',
+      async function (f) {
+        var title = BL.sanitizeText(f.querySelector('#mlTitle').value, 220);
+        var body = BL.sanitizeText(f.querySelector('#mlBody').value, 2500);
+        var url = BL.safeHref(f.querySelector('#mlUrl').value);
+        if (!title && !body && !url) return;
+        var cat = f.querySelector('#mlCat').value;
+        var sender = BL.sanitizeText(f.querySelector('#mlSender').value, 80);
+        var refs = BL.extractScriptureRefs(title + ' ' + body);
+        var item = {
+          fingerprint: BL.fingerprintResource({ sourceType: 'manual', url: url, title: title || body.slice(0, 60), excerpt: body }),
+          entityType: 'resource',
+          title: title || (url ? 'Saved devotional link' : body.slice(0, 70)),
+          category: cat,
+          sourceType: 'manual',
+          sourceLabel: 'Personal Library',
+          sender: sender,
+          originDate: A.todayKey(),
+          originTimestamp: Date.now(),
+          excerpt: body,
+          url: url,
+          scriptureRefs: refs,
+          tags: [cat],
+          storageStatus: url ? 'cloud_only' : 'archived_verified',
+          status: 'saved',
+          favorite: false,
+          notes: '',
+          metaJson: '{}'
+        };
+        await A.saveLibraryItem(item);
+        render();
+        A.toast('Saved to Bhakti Library 🙏');
+      }
+    );
+  }
+
+  function openEditDialog(itemId) {
+    var BL = getBL();
+    var it = findItem(itemId);
+    if (!it) return;
+    if (it.legacyId) {
+      if (confirm('Remove "' + it.title + '" from your legacy Reference Library notes?')) {
+        var S = A.getState();
+        S.settings.refLibrary = (S.settings.refLibrary || []).filter(function (x) { return x.id !== it.legacyId; });
+        A.persistProfile();
+        render();
+      }
+      return;
+    }
+    A.dialog(
+      '<b>Edit · ' + esc(it.title) + '</b>' +
+      '<label class="f"><span>Title</span><input type="text" id="elTitle" value="' + esc(it.title) + '"></label>' +
+      '<div class="grid2">' +
+        '<label class="f"><span>Category</span><select id="elCat">' +
+          BL.CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (c === it.category ? ' selected' : '') + '>' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
+        '</select></label>' +
+        '<label class="f"><span>Status</span><select id="elStatus">' +
+          [['saved', 'Saved'], ['inbox', 'Review queue'], ['archived', 'Archived']].map(function (s) {
+            return '<option value="' + s[0] + '"' + (s[0] === it.status ? ' selected' : '') + '>' + s[1] + '</option>';
+          }).join('') +
+        '</select></label>' +
+      '</div>' +
+      '<label class="f"><span>Personal reflection / study note</span><textarea id="elNotes" style="min-height:80px;font-family:var(--sans)">' + esc(it.notes || '') + '</textarea></label>' +
+      '<label class="chk"><input type="checkbox" id="elDel"> Remove this library entry (never deletes Drive files)</label>',
+      async function (f) {
+        if (f.querySelector('#elDel').checked) {
+          await A.deleteLibraryItem(it.id);
+          render();
+          A.toast('Removed from library (Drive files untouched)');
+          return;
+        }
+        var upd = Object.assign({}, it, {
+          title: BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title,
+          category: f.querySelector('#elCat').value,
+          status: f.querySelector('#elStatus').value,
+          notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500)
+        });
+        await A.saveLibraryItem(upd);
+        render();
+        A.toast('Updated 🙏');
+      }
+    );
+  }
+
+  async function toggleFavorite(itemId) {
+    var it = findItem(itemId);
+    if (!it || it.legacyId) return;
+    await A.saveLibraryItem(Object.assign({}, it, { favorite: !it.favorite }));
+    render();
+  }
+
+  async function confirmSuggestedMatch(itemId, accept) {
+    var BL = getBL();
+    var it = findItem(itemId);
+    if (!it || it.legacyId) return;
+    var meta = BL.parseItemMeta(it);
+    var sug = meta.suggestedDriveMatch;
+    delete meta.suggestedDriveMatch;
+    var upd = Object.assign({}, it, { metaJson: JSON.stringify(meta) });
+    if (accept && sug && sug.fileId) {
+      meta.drive = sug;
+      upd.storageStatus = 'archived_verified';
+      upd.status = 'saved';
+      upd.metaJson = JSON.stringify(meta);
+    }
+    await A.saveLibraryItem(upd);
+    A.toast(accept ? 'Confirmed & linked to Drive ✓' : 'Suggestion dismissed');
+    render();
+  }
+
+  function logHearingFromItem(itemId) {
+    var it = findItem(itemId);
+    if (!it) return;
+    A.dialog(
+      '<b>🎧 Log hearing</b><div class="small" style="margin:4px 0 8px">' + esc(it.title) + ' (counted as hearing, never as japa rounds).</div>' +
+      '<label class="f"><span>Minutes heard</span><input type="number" id="lhMin" min="1" max="600" value="20"></label>',
+      function (f) {
+        var mins = Math.max(1, parseInt(f.querySelector('#lhMin').value, 10) || 20);
+        var S = A.getState();
+        A.SL.addListen(S, S.today.date, it.title.slice(0, 100), mins);
+        A.persistDay(S.today.date);
+        A.renderJapa();
+        A.toast('Logged ' + A.SL.fmtMinutes(mins) + ' hearing 🎧');
+      }
+    );
+  }
+
+  function promoteToGuidance(itemId) {
+    var it = findItem(itemId);
+    if (!it || !root.SC) return;
+    var mentor = it.sourceType === 'whatsapp_anjana' ? 'anjana' : it.sourceType === 'whatsapp_raj' ? 'raj' : 'both';
+    var qObj = {
+      id: 'q_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+      text: it.title.slice(0, 200),
+      mentor: mentor,
+      done: true,
+      added: it.originDate || A.todayKey(),
+      metaJson: root.SC.serializeQuestionMeta({
+        status: 'applying',
+        guidance: it.excerpt || it.title,
+        scriptureRef: (it.scriptureRefs && it.scriptureRefs[0]) || ''
+      })
+    };
+    A.saveQuestionItem(qObj).then(function () {
+      A.toast('Saved to Mentor Hub Guidance Journal 🙏');
+    });
+  }
+
+  function setItemAsSankalpa(itemId) {
+    var it = findItem(itemId);
+    if (!it) return;
+    var S = A.getState();
+    S.today.sankalpa = (it.notes || it.title || it.excerpt).slice(0, 160);
+    A.persistDay(S.today.date);
+    A.renderJapa();
+    A.toast('Set as Today’s Sankalpa 🌅');
+  }
+
+  function filterByBook(book) {
+    var BL = getBL();
+    if (!book || !BL) return;
+    var prefixes = book.id === 'bg' ? ['bg ', 'bhagavad', 'gita', 'gītā']
+      : book.id === 'sb' ? ['sb ', 'bhagavatam', 'bhāgavatam']
+      : book.id === 'cc' ? ['cc ', 'caitanya']
+      : book.id === 'nod' ? ['nod', 'nectar of devotion']
+      : [String(book.title || '').toLowerCase().slice(0, 14)];
+    ui.studyBookFilter = { label: book.short || book.title.slice(0, 12), tokens: prefixes };
+    ui.tab = 'study';
+    render();
+    var card = $('refLibCard');
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function checkShareTargetOnLoad() {
+    return listPendingShares().then(function (list) {
+      ui.pendingShares = list || [];
+      var params = new URLSearchParams(root.location.search || '');
+      var shId = params.get('share');
+      if (shId) {
+        try { root.history.replaceState({}, '', root.location.pathname); } catch (e) {}
+        var found = ui.pendingShares.find(function (x) { return x.id === shId; }) || ui.pendingShares[0];
+        if (found) {
+          A.show('guide');
+          setTimeout(function () { openShareReviewDialog(found); }, 120);
+        }
+      }
+      render();
+    });
+  }
+
+  function init(api) {
+    A = api;
+    checkShareTargetOnLoad();
+  }
+
+  root.BhaktiLibraryUI = {
+    init: init,
+    render: render,
+    allLibraryItems: allLibraryItems,
+    loadGuestLibrary: loadGuestLibrary,
+    saveGuestLibrary: saveGuestLibrary,
+    clearGuestLibrary: clearGuestLibrary,
+    filterByBook: filterByBook,
+    checkShareTargetOnLoad: checkShareTargetOnLoad
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

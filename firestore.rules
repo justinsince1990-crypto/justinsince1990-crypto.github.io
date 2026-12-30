@@ -25,12 +25,24 @@ rules_version = '2';
 // - Collection discipleProgress (ID: {userId} == request.auth.uid) -> fields:
 //   ownerId: string (required, immutable, == userId), theme: string (auto|day|dusk|oled),
 //   stateJson: string (<= 100000), updatedAt: int (> 0).
+// - Collection bhaktiLibrary (ID: {uid}_{fingerprint}) -> fields:
+//   ownerId: string (required, immutable, == request.auth.uid), fingerprint: string (8..80, immutable),
+//   entityType: string (message|attachment|resource, immutable), title: string (1..240),
+//   category: string (audio|video|pdf|image|link|scripture|guidance|note),
+//   sourceType: string (whatsapp_anjana|whatsapp_raj|whatsapp_gita_group|drive|share_target|manual),
+//   sourceLabel: string (<= 120), sender: string (<= 80), originDate: string ('' or YYYY-MM-DD),
+//   originTimestamp: int (>= 0), excerpt: string (<= 2500), url: string (<= 1000),
+//   scriptureRefs: list (<= 20), tags: list (<= 20),
+//   storageStatus: string (archived_verified|upload_pending|archive_entry|offline_local|cloud_only|import_incomplete),
+//   status: string (inbox|saved|archived), favorite: bool, notes: string (<= 1500),
+//   metaJson: string (optional, <= 8000), createdAt: int (> 0, immutable), updatedAt: int (> 0).
 //
 // Access Matrix:
 // - sadhanaProfiles/{userId} -> get: owner (userId); list: denied; create/update/delete: owner (userId, ownerId immutable).
 // - dailyLogs/{docId} -> get/list: owner (resource.data.ownerId == request.auth.uid); create: authenticated owner with deterministic docId {uid}_{date}; update: owner (ownerId, date immutable); delete: owner.
 // - mentorQuestions/{docId} -> get/list: owner (resource.data.ownerId == request.auth.uid); create: authenticated owner; update: owner (ownerId, added immutable); delete: owner.
 // - discipleProgress/{userId} -> get: owner (userId); list: denied; create/update/delete: owner (userId, ownerId immutable).
+// - bhaktiLibrary/{docId} -> get/list: owner (resource.data.ownerId == request.auth.uid); create: authenticated owner with deterministic docId {uid}_{fingerprint}; update: owner (ownerId, fingerprint, entityType, createdAt immutable); delete: owner.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -164,11 +176,59 @@ service cloud.firestore {
         && data.updatedAt is int && data.updatedAt > 0;
     }
 
+    function isFingerprint(v) {
+      return v is string && v.size() >= 8 && v.size() <= 80 && v.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidBhaktiLibraryItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'fingerprint', 'entityType', 'title', 'category',
+          'sourceType', 'sourceLabel', 'sender', 'originDate', 'originTimestamp',
+          'excerpt', 'url', 'scriptureRefs', 'tags', 'storageStatus',
+          'status', 'favorite', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'fingerprint', 'entityType', 'title', 'category',
+          'sourceType', 'sourceLabel', 'sender', 'originDate', 'originTimestamp',
+          'excerpt', 'url', 'scriptureRefs', 'tags', 'storageStatus',
+          'status', 'favorite', 'notes', 'metaJson', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isFingerprint(data.fingerprint)
+        && data.entityType is string && data.entityType in ['message', 'attachment', 'resource']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && data.category is string && data.category in ['audio', 'video', 'pdf', 'image', 'link', 'scripture', 'guidance', 'note']
+        && data.sourceType is string && data.sourceType in ['whatsapp_anjana', 'whatsapp_raj', 'whatsapp_gita_group', 'drive', 'share_target', 'manual']
+        && data.sourceLabel is string && data.sourceLabel.size() <= 120
+        && data.sender is string && data.sender.size() <= 80
+        && (data.originDate == '' || isDateKey(data.originDate))
+        && data.originTimestamp is int && data.originTimestamp >= 0
+        && data.excerpt is string && data.excerpt.size() <= 2500
+        && data.url is string && data.url.size() <= 1000
+        && data.scriptureRefs is list && data.scriptureRefs.size() <= 20
+        && data.tags is list && data.tags.size() <= 20
+        && data.storageStatus is string && data.storageStatus in ['archived_verified', 'upload_pending', 'archive_entry', 'offline_local', 'cloud_only', 'import_incomplete']
+        && data.status is string && data.status in ['inbox', 'saved', 'archived']
+        && data.favorite is bool
+        && data.notes is string && data.notes.size() <= 1500
+        && (!('metaJson' in data) || (data.metaJson is string && data.metaJson.size() <= 8000))
+        && data.createdAt is int && data.createdAt > 0
+        && data.updatedAt is int && data.updatedAt > 0;
+    }
+
     function isOwnDailyLogId(docId) {
       return isAuthenticated()
         && docId.size() == request.auth.uid.size() + 11
         && docId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_')
         && isDateKey(docId[request.auth.uid.size() + 1:docId.size()]);
+    }
+
+    function isOwnLibraryDocId(docId) {
+      return isAuthenticated()
+        && docId.size() >= request.auth.uid.size() + 9
+        && docId.size() <= request.auth.uid.size() + 81
+        && docId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_')
+        && isFingerprint(docId[request.auth.uid.size() + 1:docId.size()]);
     }
 
     match /sadhanaProfiles/{userId} {
@@ -228,6 +288,24 @@ service cloud.firestore {
         && isValidDiscipleProgress(request.resource.data);
       allow delete: if isOwner(userId)
         && (resource == null || resource.data.ownerId == userId);
+    }
+
+    match /bhaktiLibrary/{docId} {
+      allow get: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnLibraryDocId(docId)));
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && isValidBhaktiLibraryItem(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && docId == (request.auth.uid + '_' + request.resource.data.fingerprint);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'fingerprint', 'entityType', 'createdAt'])
+        && isValidBhaktiLibraryItem(request.resource.data);
+      allow delete: if isAuthenticated()
+        && ((resource != null && resource.data.ownerId == request.auth.uid)
+          || (resource == null && isOwnLibraryDocId(docId)));
     }
   }
 }

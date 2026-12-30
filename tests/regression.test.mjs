@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -372,7 +373,7 @@ test('Phase 4 & 5: Local Intelligence (>=7d evidence guard), Quiet Hours, Rememb
   assert.equal(SC.runQuietDiagnostics({ syncState: 'ok', signedIn: true, notifEnabled: true, notifPermission: 'denied', calStatus: { expired: false, expiringSoon: false } }).length, 1);
 });
 
-test('Static syntax, SW cache isolation & privacy invariants across both apps', () => {
+test('Static syntax, SW cache isolation, Share Target & privacy invariants across both apps', () => {
   for (const rel of ['sadhana-japa/index.html', 'disciple-course/index.html']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const scripts = [...src.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -383,25 +384,70 @@ test('Static syntax, SW cache isolation & privacy invariants across both apps', 
       assert.doesNotThrow(() => new Function(code), `Syntax error in inline script of ${rel}`);
     }
   }
-  for (const jsRel of ['sadhana-japa/companion-logic.js', 'sadhana-japa/companion-ui.js', 'disciple-course/logic.js']) {
+  for (const jsRel of [
+    'sadhana-japa/companion-logic.js',
+    'sadhana-japa/companion-ui.js',
+    'sadhana-japa/library-logic.js',
+    'sadhana-japa/zip-reader.js',
+    'sadhana-japa/drive-client.js',
+    'sadhana-japa/library-ui.js',
+    'disciple-course/logic.js',
+  ]) {
     const code = fs.readFileSync(path.join(ROOT, jsRel), 'utf8');
     assert.doesNotThrow(() => new Function(code), `Syntax error in ${jsRel}`);
   }
-  // Companion UI must never crash if ensureSettingsDefaults is called before init(api)
+  // Companion UI & BhaktiLibraryUI must never crash if called before init(api)
   const uiCtx = vm.createContext({ window: {}, document: { getElementById: () => null }, SC });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/companion-ui.js'), 'utf8'), uiCtx);
   assert.doesNotThrow(() => uiCtx.SadhanaCompanion.ensureSettingsDefaults());
 
-  // Service workers must isolate their cache prefixes so they never wipe each other
+  const libUiCtx = vm.createContext({ window: {}, document: { getElementById: () => null } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-ui.js'), 'utf8'), libUiCtx);
+  assert.doesNotThrow(() => libUiCtx.BhaktiLibraryUI.render());
+
+  // Service workers must isolate their cache prefixes and precache all Bhakti Library assets + Share Target
   const sjSw = fs.readFileSync(path.join(ROOT, 'sadhana-japa/sw.js'), 'utf8');
   const dcSw = fs.readFileSync(path.join(ROOT, 'disciple-course/sw.js'), 'utf8');
   assert.ok(sjSw.includes("var PREFIX = 'sadhana-japa-'"));
   assert.ok(sjSw.includes('./companion-logic.js'));
   assert.ok(sjSw.includes('./companion-ui.js'));
+  assert.ok(sjSw.includes('./library-logic.js'));
+  assert.ok(sjSw.includes('./zip-reader.js'));
+  assert.ok(sjSw.includes('./drive-client.js'));
+  assert.ok(sjSw.includes('./library-ui.js'));
+  assert.ok(sjSw.includes('./icon-192.png'));
+  assert.ok(sjSw.includes('./icon-512.png'));
+  assert.ok(sjSw.includes('/share-target'));
   assert.ok(dcSw.includes("var PREFIX = 'disciple-course-'"));
 
+  // Manifest must declare WebAPK PNG icons and Android Share Target
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'sadhana-japa/manifest.webmanifest'), 'utf8'));
+  assert.equal(manifest.share_target.action, './share-target');
+  assert.equal(manifest.share_target.method, 'POST');
+  assert.equal(manifest.share_target.enctype, 'multipart/form-data');
+  assert.ok(manifest.icons.some((ic) => ic.src === 'icon-192.png' && ic.sizes === '192x192'));
+  assert.ok(manifest.icons.some((ic) => ic.src === 'icon-512.png' && ic.sizes === '512x512'));
+  assert.ok(fs.existsSync(path.join(ROOT, 'sadhana-japa/icon-192.png')));
+  assert.ok(fs.existsSync(path.join(ROOT, 'sadhana-japa/icon-512.png')));
+
+  // Strictly drive.file scope only — NEVER broad drive or drive.readonly scopes anywhere in source!
+  const cloudSrc = fs.readFileSync(path.join(ROOT, 'src/cloud-sync.js'), 'utf8');
+  assert.ok(cloudSrc.includes('https://www.googleapis.com/auth/drive.file'));
+  assert.equal(/googleapis\.com\/auth\/drive(?!\.file)\b/.test(cloudSrc), false, 'Must NEVER request broad Drive scope');
+  assert.equal(/drive\.readonly/.test(cloudSrc), false, 'Must NEVER request drive.readonly scope');
+
   // No real hardcoded 10-digit phone numbers (ignoring standard 555 placeholder examples)
-  for (const rel of ['sadhana-japa/index.html', 'sadhana-japa/companion-logic.js', 'sadhana-japa/companion-ui.js', 'disciple-course/index.html', 'src/cloud-sync.js']) {
+  for (const rel of [
+    'sadhana-japa/index.html',
+    'sadhana-japa/companion-logic.js',
+    'sadhana-japa/companion-ui.js',
+    'sadhana-japa/library-logic.js',
+    'sadhana-japa/zip-reader.js',
+    'sadhana-japa/drive-client.js',
+    'sadhana-japa/library-ui.js',
+    'disciple-course/index.html',
+    'src/cloud-sync.js',
+  ]) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const matches = [...src.matchAll(/(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}/g)]
       .map((m) => m[0])
@@ -409,3 +455,270 @@ test('Static syntax, SW cache isolation & privacy invariants across both apps', 
     assert.deepEqual(matches, [], `Unexpected phone-like pattern in ${rel}`);
   }
 });
+
+/* ---------- Stage 1–5 Bhakti Library & Bounded-Memory ZIP/ZIP64 Tests ---------- */
+const blCtx = vm.createContext({ globalThis: {} });
+blCtx.globalThis = blCtx;
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-logic.js'), 'utf8'), blCtx);
+const BL = blCtx.BL;
+
+const zrCtx = vm.createContext({
+  DecompressionStream,
+  TextDecoder,
+  TextEncoder,
+  AbortController,
+  Response,
+  Headers,
+  Uint8Array,
+  DataView,
+  Number,
+  Math,
+  Error,
+  Promise,
+  setTimeout,
+  clearTimeout,
+});
+zrCtx.globalThis = zrCtx;
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/zip-reader.js'), 'utf8'), zrCtx);
+const ZipReader = zrCtx.ZipReader;
+
+test('Bhakti Library: untrusted input sanitization, separate fingerprints & scripture extraction', () => {
+  assert.equal(BL.safeHref('javascript:alert(1)'), '');
+  assert.equal(BL.safeHref('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(BL.safeHref('https://vedabase.io/en/library/bg/2/47/'), 'https://vedabase.io/en/library/bg/2/47/');
+  assert.equal(BL.sanitizePath('../../etc/passwd'), 'etc/passwd');
+  assert.equal(BL.sanitizeText('Hello\u0000\u0007World'), 'HelloWorld');
+
+  // Separate entity identities must NEVER collide
+  const msgFp = BL.fingerprintMessage('whatsapp_anjana', 'Anjana', '2026-12-20', 'AUD-20261220.mp3', '10:00');
+  const attFp = BL.fingerprintAttachment('whatsapp_anjana', 'AUD-20261220.mp3', 102400, '');
+  const resFp = BL.fingerprintResource('manual', 'AUD-20261220.mp3', '');
+  assert.ok(msgFp.startsWith('msg_'));
+  assert.ok(attFp.startsWith('att_'));
+  assert.ok(resFp.startsWith('res_'));
+  assert.notEqual(msgFp, attFp);
+  assert.notEqual(attFp, resFp);
+
+  const refs = BL.extractScriptureRefs('Please read BG 2.47, Srimad-Bhagavatam 1.2.6 and CC Adi 1.1 today');
+  assert.ok(refs.includes('BG 2.47'));
+  assert.ok(refs.includes('SB 1.2.6'));
+  assert.ok(refs.includes('CC Adi 1.1'));
+  assert.equal(BL.vedabaseLinkForRef('BG 2.47'), 'https://vedabase.io/en/library/bg/2/47/');
+});
+
+test('Bhakti Library: Android & iOS WhatsApp chat parsing, attachment pairing & filename-only match guardrail', () => {
+  const androidChat = [
+    '12/10/2026, 7:15 AM - Messages and calls are end-to-end encrypted. No one outside of this chat can read or listen to them.',
+    '12/10/2026, 7:16 AM - Anjana: Hare Krishna! Please listen to this class on BG 18.66',
+    'It explains surrender very gently.',
+    '12/10/2026, 7:17 AM - Anjana: AUD-20261210-WA0001.opus (file attached)',
+    '12/10/2026, 7:18 AM - Justin: ok',
+    '12/10/2026, 7:19 AM - Anjana: https://vedabase.io/en/library/bg/18/66/ — meditate on this verse',
+  ].join('\n');
+
+  const archiveEntries = [
+    { path: 'media/AUD-20261210-WA0001.opus', uncompressedSize: 524288, compressedSize: 510000, crc32: 0x12345678, compressionMethod: 0, localHeaderOffset: 100 },
+  ];
+  const parsed = BL.parseWhatsAppChat(androidChat, {
+    sourceType: 'whatsapp_anjana',
+    sourceLabel: 'Anjana Chat',
+    archiveFileId: 'drv_zip_123',
+    archiveFileName: 'Anjana_Export.zip',
+    archiveEntries,
+  });
+
+  // System msg skipped; multi-line guidance + audio attachment + Vedabase link kept; "ok" filtered as low-value
+  assert.equal(parsed.stats.skippedSystem, 1);
+  assert.equal(parsed.stats.lowValueChatter, 1);
+  assert.equal(parsed.stats.attachmentItems, 1);
+  assert.ok(parsed.items.length >= 3);
+
+  const att = parsed.items.find((x) => x.entityType === 'attachment');
+  assert.ok(att);
+  assert.equal(att.category, 'audio');
+  assert.equal(att.storageStatus, 'archive_entry');
+  const attMeta = BL.parseItemMeta(att);
+  assert.equal(attMeta.archive.fileId, 'drv_zip_123');
+  assert.equal(attMeta.archive.entryPath, 'media/AUD-20261210-WA0001.opus');
+
+  // iOS format also parses cleanly
+  const iosChat = '[12/11/26, 8:05:10 AM] Raj: Always chant patiently and read SB 1.2.6 every morning.\n[12/11/26, 8:06:00 AM] Raj: <attached: 00000012-NOTES.pdf>';
+  const iosParsed = BL.parseWhatsAppChat(iosChat, { sourceType: 'whatsapp_raj', sourceLabel: 'Raj' });
+  assert.equal(iosParsed.stats.attachmentItems, 1);
+  assert.ok(iosParsed.items.some((x) => x.category === 'pdf' && x.entityType === 'attachment'));
+
+  // Drive matching: filename-only MUST be 'suggested' (never verified!); exact size upgrades to 'verified'
+  const filenameOnly = BL.matchDriveFileToLibrary({ id: 'f1', name: 'AUD-20261210-WA0001.opus', size: 999999 }, [att]);
+  assert.equal(filenameOnly.kind, 'suggested');
+  const exactMatch = BL.matchDriveFileToLibrary({ id: 'f2', name: 'AUD-20261210-WA0001.opus', size: 524288 }, [att]);
+  assert.equal(exactMatch.kind, 'verified');
+
+  // Study relevance & Obsidian export
+  const bgRel = BL.relatedToBook(parsed.items, { id: 'bg', title: 'Bhagavad-gita As It Is', short: 'BG' });
+  assert.ok(bgRel.length >= 1);
+  const md = BL.buildLibraryObsidianMarkdown(parsed.items, '2026-12-30');
+  assert.ok(md.includes('type: bhakti-library'));
+  assert.ok(md.includes('[[BG 18.66]]'));
+});
+
+function buildSyntheticZip(files, opts = {}) {
+  const forceZip64 = !!opts.zip64;
+  const localChunks = [];
+  const cdChunks = [];
+  let offset = 0;
+
+  for (const f of files) {
+    const nameBytes = Buffer.from(f.name, 'utf8');
+    const raw = Buffer.from(f.data);
+    const crc = ZipReader.crc32(raw) >>> 0;
+    const method = f.method != null ? f.method : (f.deflate ? 8 : 0);
+    const comp = method === 8 ? zlib.deflateRawSync(raw) : raw;
+    const flag = f.encrypted ? 0x0001 : 0x0800;
+
+    const lfh = Buffer.alloc(30);
+    lfh.writeUInt32LE(0x04034b50, 0);
+    lfh.writeUInt16LE(forceZip64 ? 45 : 20, 4);
+    lfh.writeUInt16LE(flag, 6);
+    lfh.writeUInt16LE(method, 8);
+    lfh.writeUInt32LE(crc, 14);
+    lfh.writeUInt32LE(comp.length, 18);
+    lfh.writeUInt32LE(raw.length, 22);
+    lfh.writeUInt16LE(nameBytes.length, 26);
+    lfh.writeUInt16LE(0, 28);
+    localChunks.push(lfh, nameBytes, comp);
+
+    let extra = Buffer.alloc(0);
+    if (forceZip64) {
+      extra = Buffer.alloc(28);
+      extra.writeUInt16LE(0x0001, 0);
+      extra.writeUInt16LE(24, 2);
+      extra.writeBigUInt64LE(BigInt(raw.length), 4);
+      extra.writeBigUInt64LE(BigInt(comp.length), 12);
+      extra.writeBigUInt64LE(BigInt(offset), 20);
+    }
+
+    const cdh = Buffer.alloc(46);
+    cdh.writeUInt32LE(0x02014b50, 0);
+    cdh.writeUInt16LE(forceZip64 ? 45 : 20, 4);
+    cdh.writeUInt16LE(forceZip64 ? 45 : 20, 6);
+    cdh.writeUInt16LE(flag, 8);
+    cdh.writeUInt16LE(method, 10);
+    cdh.writeUInt32LE(crc, 16);
+    cdh.writeUInt32LE(forceZip64 ? 0xffffffff : comp.length, 20);
+    cdh.writeUInt32LE(forceZip64 ? 0xffffffff : raw.length, 24);
+    cdh.writeUInt16LE(nameBytes.length, 28);
+    cdh.writeUInt16LE(extra.length, 30);
+    cdh.writeUInt32LE(forceZip64 ? 0xffffffff : offset, 42);
+    cdChunks.push(cdh, nameBytes, extra);
+
+    offset += lfh.length + nameBytes.length + comp.length;
+  }
+
+  const cdBuf = Buffer.concat(cdChunks);
+  const cdOffset = offset;
+  const tail = [];
+
+  if (forceZip64) {
+    const z64EocdOffset = cdOffset + cdBuf.length;
+    const z64Eocd = Buffer.alloc(56);
+    z64Eocd.writeUInt32LE(0x06064b50, 0);
+    z64Eocd.writeBigUInt64LE(44n, 4);
+    z64Eocd.writeUInt16LE(45, 12);
+    z64Eocd.writeUInt16LE(45, 14);
+    z64Eocd.writeBigUInt64LE(BigInt(files.length), 24);
+    z64Eocd.writeBigUInt64LE(BigInt(files.length), 32);
+    z64Eocd.writeBigUInt64LE(BigInt(cdBuf.length), 40);
+    z64Eocd.writeBigUInt64LE(BigInt(cdOffset), 48);
+
+    const z64Loc = Buffer.alloc(20);
+    z64Loc.writeUInt32LE(0x07064b50, 0);
+    z64Loc.writeUInt32LE(0, 4);
+    z64Loc.writeBigUInt64LE(BigInt(z64EocdOffset), 8);
+    z64Loc.writeUInt32LE(1, 16);
+    tail.push(z64Eocd, z64Loc);
+  }
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(forceZip64 ? 0xffff : files.length, 8);
+  eocd.writeUInt16LE(forceZip64 ? 0xffff : files.length, 10);
+  eocd.writeUInt32LE(forceZip64 ? 0xffffffff : cdBuf.length, 12);
+  eocd.writeUInt32LE(forceZip64 ? 0xffffffff : cdOffset, 16);
+  tail.push(eocd);
+
+  return Buffer.concat([...localChunks, cdBuf, ...tail]);
+}
+
+function makeBufReader(buf) {
+  return {
+    size: buf.length,
+    async readRange(start, end) {
+      return new Uint8Array(buf.subarray(start, end + 1));
+    },
+  };
+}
+
+test('ZipReader: parses standard ZIP & ZIP64 Central Directories and extracts Stored + Deflate with CRC-32', async () => {
+  const sampleFiles = [
+    { name: '_chat.txt', data: '12/10/2026, 7:16 AM - Anjana: Hare Krishna! BG 2.47', deflate: true },
+    { name: 'media/kirtan.txt', data: 'Sri Krishna Caitanya Prabhu Nityananda', deflate: false },
+  ];
+
+  // Standard ZIP
+  const stdBuf = buildSyntheticZip(sampleFiles, { zip64: false });
+  const stdReader = makeBufReader(stdBuf);
+  const stdIdx = await ZipReader.readIndex(stdReader);
+  assert.equal(stdIdx.isZip64, false);
+  assert.equal(stdIdx.entries.length, 2);
+  const chatTxt = await ZipReader.extractTextEntry(stdReader, stdIdx.entries[0]);
+  assert.ok(chatTxt.includes('BG 2.47'));
+  const kirtanTxt = await ZipReader.extractTextEntry(stdReader, stdIdx.entries[1]);
+  assert.ok(kirtanTxt.includes('Sri Krishna Caitanya'));
+
+  // ZIP64 (using 0xFFFFFFFF sentinels + ZIP64 EOCD + ZIP64 extra field 0x0001)
+  const z64Buf = buildSyntheticZip(sampleFiles, { zip64: true });
+  const z64Reader = makeBufReader(z64Buf);
+  const z64Idx = await ZipReader.readIndex(z64Reader);
+  assert.equal(z64Idx.isZip64, true);
+  assert.equal(z64Idx.entries.length, 2);
+  const chatTxt64 = await ZipReader.extractTextEntry(z64Reader, z64Idx.entries[0]);
+  assert.equal(chatTxt64, chatTxt);
+});
+
+test('ZipReader: rejects malformed, encrypted, unsupported method, and aborts Drive HTTP 200 on large ZIP', async () => {
+  // Malformed archive
+  await assert.rejects(() => ZipReader.readIndex(makeBufReader(Buffer.from('not a zip file at all'))), /valid ZIP/i);
+
+  // Encrypted entry rejected
+  const encBuf = buildSyntheticZip([{ name: 'secret.txt', data: 'hidden', encrypted: true }]);
+  const encReader = makeBufReader(encBuf);
+  const encIdx = await ZipReader.readIndex(encReader);
+  await assert.rejects(() => ZipReader.extractEntry(encReader, encIdx.entries[0]), /Encrypted/i);
+
+  // Unsupported compression method rejected
+  const badMethBuf = buildSyntheticZip([{ name: 'lzma.bin', data: 'hello', method: 14 }]);
+  const badReader = makeBufReader(badMethBuf);
+  const badIdx = await ZipReader.readIndex(badReader);
+  await assert.rejects(() => ZipReader.extractEntry(badReader, badIdx.entries[0]), /Unsupported.*compression/i);
+
+  // Remote HTTP 200 on >20 MB archive MUST abort immediately instead of downloading entire file!
+  let aborted = false;
+  const fakeFetch = async (url, init) => {
+    init.signal.addEventListener('abort', () => { aborted = true; });
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-length': String(800 * 1024 * 1024) }),
+      async arrayBuffer() { throw new Error('Should NEVER download full 800 MB body on HTTP 200!'); },
+    };
+  };
+  const remoteReader = ZipReader.fromDriveRange({
+    fileId: 'drv_big_zip',
+    size: 800 * 1024 * 1024,
+    getToken: () => 'fake-mem-token',
+    fetchImpl: fakeFetch,
+  });
+  await assert.rejects(() => remoteReader.readRange(0, 65535), /Range requests/i);
+  assert.equal(aborted, true, 'AbortController must cancel full-file download immediately');
+});
+

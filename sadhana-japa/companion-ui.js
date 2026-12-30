@@ -31,6 +31,7 @@
   function getSL() { return A.SL; }
 
   function ensureSettingsDefaults() {
+    if (!A) return;
     var SC = getSC();
     var S = A.getState();
     if (!S || !S.settings || !SC) return;

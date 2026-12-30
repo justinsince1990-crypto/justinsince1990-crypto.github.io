@@ -387,6 +387,10 @@ test('Static syntax, SW cache isolation & privacy invariants across both apps', 
     const code = fs.readFileSync(path.join(ROOT, jsRel), 'utf8');
     assert.doesNotThrow(() => new Function(code), `Syntax error in ${jsRel}`);
   }
+  // Companion UI must never crash if ensureSettingsDefaults is called before init(api)
+  const uiCtx = vm.createContext({ window: {}, document: { getElementById: () => null }, SC });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/companion-ui.js'), 'utf8'), uiCtx);
+  assert.doesNotThrow(() => uiCtx.SadhanaCompanion.ensureSettingsDefaults());
 
   // Service workers must isolate their cache prefixes so they never wipe each other
   const sjSw = fs.readFileSync(path.join(ROOT, 'sadhana-japa/sw.js'), 'utf8');

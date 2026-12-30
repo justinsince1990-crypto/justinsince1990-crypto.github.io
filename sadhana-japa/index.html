@@ -308,8 +308,7 @@ body.minimal-mode #holyBanner,body.minimal-mode #recoveryCard,body.minimal-mode 
 .more-sub::-webkit-scrollbar{display:none}
 .more-sub button{flex:1;white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--mute);border-radius:999px;padding:7px 11px;font-size:12.5px;min-height:36px}
 .more-sub button.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
-.qcap-fab{position:fixed;right:16px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:8;border:1px solid var(--saf);background:var(--saf);color:var(--onSaf);border-radius:999px;padding:10px 15px;font-size:14px;font-weight:650;box-shadow:var(--shadow);min-height:44px}
-body.has-mini .qcap-fab{bottom:calc(138px + env(safe-area-inset-bottom))}
+.qcap-hdr{background:var(--saf);border:1px solid var(--saf);color:var(--onSaf);border-radius:999px;padding:5px 10px;font-size:12.5px;font-weight:650;min-height:32px}
 .dtype-btn.on{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
 
 
@@ -347,7 +346,8 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <h1>Sadhana Japa</h1>
       <div class="small" id="hdrDate" style="font-size:12.5px"></div>
     </div>
-    <span class="d" style="gap:6px">
+    <span class="d" style="gap:5px">
+      <button class="qcap-hdr" id="quickCapBtn" type="button" aria-label="Quick capture" title="Quick capture">+ Note</button>
       <button class="auth-pill" id="authBtn" type="button" aria-label="Account and cloud sync"><span class="sdot" id="syncDot"></span><span id="authLbl">Sign in</span></button>
       <button class="themeBtn" id="themeBtn" type="button" aria-label="Change theme"></button>
     </span>
@@ -794,8 +794,6 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
 
   <footer>Hare Krishna</footer>
 </div>
-
-<button type="button" class="qcap-fab" id="quickCapBtn" aria-label="Quick capture">+ Capture</button>
 
 <div class="mini-player hide" id="miniPlayer" role="region" aria-label="Prayer audio player">
   <div class="mp-meta" id="mpJump" title="Open prayer in Study">

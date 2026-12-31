@@ -783,6 +783,15 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
         <button class="btn s hide" id="sDriveFolderReset" type="button">Reset</button>
       </div>
     </div>
+    <details class="card" id="libDiagCard">
+      <summary>🩺 Bhakti Library Diagnostics &amp; Recovery</summary>
+      <div class="small" style="margin:6px 0 8px">Check app version, cloud sync, pending Android shares, and Drive folder status. Copyable diagnostic reports strictly exclude OAuth tokens, credentials, phone numbers, URLs, message contents, and prayer audio.</div>
+      <pre id="libDiagBody" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px">Loading diagnostics…</pre>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn s p" id="libDiagRepairBtn" type="button">🔧 Repair Pending Shares</button>
+        <button class="btn s" id="libDiagCopyBtn" type="button">📋 Copy diagnostic report</button>
+      </div>
+    </details>
     <div class="card" id="obsidianCard">
       <b>📝 Obsidian Bhakti Study Exports</b>
       <p class="small">Export clean Markdown files with YAML frontmatter and <code>[[wikilinks]]</code> for your existing vault. Never overwrites existing notes.</p>
@@ -2279,19 +2288,38 @@ function removeQuestionCloud(id){
   setSyncUi('busy');
   return Cloud.deleteQuestion(id).then(function(){setSyncUi(navigator.onLine?'ok':'off');return true}).catch(function(e){handleCloudErr(e);return false});
 }
+var pendingLocalLibWrites={};
 function upsertLocalLibraryItem(item){
   var fp=item&&item.fingerprint;
   var existing=fp?(libraryItems||[]).find(function(x){return x&&x.fingerprint===fp}):null;
   var now=Date.now();
+  var nextUpdatedAt=Math.max(now,(existing&&existing.updatedAt?existing.updatedAt+1:0));
   var merged=Object.assign({},existing||{},item,{
     entityType:(existing&&existing.entityType)||(item&&item.entityType)||'resource',
     createdAt:(existing&&existing.createdAt)||(item&&item.createdAt)||now,
-    updatedAt:now
+    updatedAt:nextUpdatedAt
   });
   if(!merged.id)merged.id=(Cloud&&Cloud.currentUser)?(Cloud.currentUser.uid+'_'+merged.fingerprint):('guest_'+merged.fingerprint);
   var idx=(libraryItems||[]).findIndex(function(x){return x&&(x.id===merged.id||(fp&&x.fingerprint===fp))});
   if(idx>=0)libraryItems[idx]=merged;else libraryItems.unshift(merged);
   return merged;
+}
+function mergeCloudLibrarySnapshot(cloudList){
+  var incoming=Array.isArray(cloudList)?cloudList:[];
+  var byFp={};
+  incoming.forEach(function(it){if(it&&it.fingerprint)byFp[it.fingerprint]=it});
+  // Preserve any unsynced local write ONLY if its updatedAt is strictly newer than the cloud snapshot!
+  Object.keys(pendingLocalLibWrites).forEach(function(fp){
+    var loc=pendingLocalLibWrites[fp];
+    if(!loc)return;
+    var rem=byFp[fp];
+    if(!rem||(loc.updatedAt||0)>(rem.updatedAt||0)){
+      byFp[fp]=loc;
+    }else{
+      delete pendingLocalLibWrites[fp];
+    }
+  });
+  return Object.keys(byFp).map(function(k){return byFp[k]}).sort(function(a,b){return (b.updatedAt||b.originTimestamp||0)-(a.updatedAt||a.originTimestamp||0)});
 }
 function refreshStudyBadgesIfVisible(){
   if(activeView==='guide'&&Companion)Companion.renderStudyExtras();
@@ -2303,8 +2331,11 @@ function persistLibraryItem(item){
     refreshStudyBadgesIfVisible();
     return Promise.resolve(merged);
   }
+  if(merged.fingerprint)pendingLocalLibWrites[merged.fingerprint]=merged;
   setSyncUi('busy');
   return Cloud.saveLibraryItem(merged,{silent:true}).then(function(saved){
+    if(merged.fingerprint)delete pendingLocalLibWrites[merged.fingerprint];
+    if(LibraryUI&&LibraryUI.setLastSyncAt)LibraryUI.setLastSyncAt(Date.now());
     setSyncUi(navigator.onLine?'ok':'off');
     refreshStudyBadgesIfVisible();
     return saved||merged;
@@ -2317,8 +2348,11 @@ function persistLibraryBatch(items){
     refreshStudyBadgesIfVisible();
     return Promise.resolve(list);
   }
+  list.forEach(function(m){if(m&&m.fingerprint)pendingLocalLibWrites[m.fingerprint]=m});
   setSyncUi('busy');
   return Cloud.saveLibraryBatch(list,{silent:true}).then(function(saved){
+    list.forEach(function(m){if(m&&m.fingerprint)delete pendingLocalLibWrites[m.fingerprint]});
+    if(LibraryUI&&LibraryUI.setLastSyncAt)LibraryUI.setLastSyncAt(Date.now());
     setSyncUi(navigator.onLine?'ok':'off');
     refreshStudyBadgesIfVisible();
     return saved||list;
@@ -2522,8 +2556,13 @@ function attachCloud(){
     if(Cloud.subscribeLibrary){
       unsubLibrary=Cloud.subscribeLibrary(user,{
         onItems:function(items){
-          libraryItems=items||[];
+          libraryItems=mergeCloudLibrarySnapshot(items||[]);
+          if(LibraryUI){
+            if(LibraryUI.setLastSyncAt)LibraryUI.setLastSyncAt(Date.now());
+            if(LibraryUI.reconcilePendingShares)LibraryUI.reconcilePendingShares(libraryItems);
+          }
           if(activeView==='guide')renderGuide();
+          if(activeView==='set')renderLibraryDiagnostics();
         },
         onError:function(err){handleCloudErr(err)}
       });
@@ -3341,7 +3380,14 @@ function renderSet(){
   var df=LibraryUI&&LibraryUI.getSavedArchiveFolder?LibraryUI.getSavedArchiveFolder():(S.settings&&S.settings.driveArchiveFolder);
   if($('sDriveFolderName'))$('sDriveFolderName').textContent=df&&df.name?df.name:'Not set yet';
   if($('sDriveFolderReset'))$('sDriveFolderReset').classList.toggle('hide',!(df&&df.folderId));
+  renderLibraryDiagnostics();
   if(Companion){Companion.applyMinimalAndDisplayPrefs();Companion.renderDiagnosticsAndObsidian()}
+}
+function renderLibraryDiagnostics(){
+  var pre=$('libDiagBody');
+  if(!pre||!LibraryUI||!LibraryUI.getDiagnosticsReport)return;
+  var syncTxt=$('syncPill')?$('syncPill').textContent.trim():(navigator.onLine?'online':'offline');
+  pre.textContent=LibraryUI.getDiagnosticsReport({appVersion:'sadhana-japa-v22',syncState:syncTxt});
 }
 function fillHolyForm(e){$('hDate').value=e.date||'';$('hType').value=e.type||'ekadashi';$('hName').value=e.name||'';$('hBreak').value=e.breakDate||'';$('hNote').value=e.fast||e.note||'';$('hFrom').value=e.bfStart||'';$('hTo').value=e.bfEnd||''}
 
@@ -3729,6 +3775,20 @@ function bind(){
   if($('sDriveFolderReset'))$('sDriveFolderReset').onclick=function(){
     if(LibraryUI&&LibraryUI.resetArchiveFolder)LibraryUI.resetArchiveFolder();
     renderSet();
+  };
+  if($('libDiagCard'))$('libDiagCard').ontoggle=function(){if(this.open)renderLibraryDiagnostics()};
+  if($('libDiagRepairBtn'))$('libDiagRepairBtn').onclick=function(){
+    if(LibraryUI&&LibraryUI.openRepairPendingSharesModal){
+      LibraryUI.openRepairPendingSharesModal().then(function(){renderLibraryDiagnostics()});
+    }
+  };
+  if($('libDiagCopyBtn'))$('libDiagCopyBtn').onclick=function(){
+    renderLibraryDiagnostics();
+    var txt=($('libDiagBody')&&$('libDiagBody').textContent)||'';
+    if(!txt)return;
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){toast('Sanitized diagnostic report copied 📋')},function(){toast('Select and copy the diagnostic text above')});
+    }else toast('Select and copy the diagnostic text above');
   };
   $('expBtn').onclick=exportData;
   $('expCopy').onclick=function(){

@@ -10,16 +10,63 @@
   var GUEST_LIB_KEY = 'sj_guest_library_v1';
 
   var ui = {
-    tab: 'recent', // recent | favorites | study | review | all
+    tab: 'recent', // recent | favorites | study | review | all | archived
     query: '',
     category: 'all',
     source: 'all',
     limit: 8,
     studyBookFilter: null,
     pendingShares: [],
+    pendingRecon: {},
     activePreviewUrl: '',
-    activeShareThumbUrl: ''
+    activeShareThumbUrl: '',
+    diag: {
+      lastSyncAt: 0,
+      folderAuthStatus: 'Not checked yet',
+      lastErrorStage: '',
+      lastErrorMessage: ''
+    }
   };
+  var reconcileInFlight = false;
+
+  function recordDiagError(stage, err) {
+    var BL = getBL();
+    ui.diag.lastErrorStage = String(stage || '');
+    var raw = (err && err.message) ? err.message : String(err || '');
+    ui.diag.lastErrorMessage = BL && BL.sanitizeDiagnosticText ? BL.sanitizeDiagnosticText(raw) : raw.slice(0, 180);
+  }
+
+  function setLastSyncAt(ts) {
+    ui.diag.lastSyncAt = ts || Date.now();
+  }
+
+  function getDiagState() {
+    return Object.assign({}, ui.diag, {
+      pendingCount: (ui.pendingShares || []).length
+    });
+  }
+
+  function getDiagnosticsReport(extra) {
+    var BL = getBL();
+    if (!BL || !BL.buildSanitizedDiagnostics) return 'Diagnostics unavailable';
+    var savedFolder = getSavedArchiveFolder();
+    var Cloud = root.SadhanaCloud || null;
+    var e = extra || {};
+    return BL.buildSanitizedDiagnostics({
+      appVersion: e.appVersion || 'sadhana-japa-v22',
+      swControlled: !!(typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller),
+      syncState: e.syncState || (typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'online'),
+      signedIn: !!(Cloud && Cloud.currentUser),
+      lastSyncIso: ui.diag.lastSyncAt ? new Date(ui.diag.lastSyncAt).toISOString() : '',
+      libraryItems: allLibraryItems(),
+      pendingShares: ui.pendingShares || [],
+      folderConfigured: !!(savedFolder && savedFolder.folderId),
+      folderName: (savedFolder && savedFolder.name) || '',
+      folderAuthStatus: ui.diag.folderAuthStatus || 'Not checked yet',
+      lastErrorStage: ui.diag.lastErrorStage || 'none',
+      lastErrorMessage: ui.diag.lastErrorMessage || 'none'
+    });
+  }
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -61,6 +108,18 @@
     if (b < 1024) return b + ' B';
     if (b < 1048576) return Math.round(b / 1024) + ' KB';
     return (b / 1048576).toFixed(1) + ' MB';
+  }
+
+  function pendingStageLabel(rec, recon) {
+    var st = (rec && rec.stage) || '';
+    if (recon && recon.action === 'verified_archive_duplicate') return '✓ Identical file already in ZIP archive';
+    if (recon && recon.action === 'suggest_verified_drive') return '🔎 Possible Drive match — verify hash';
+    if (st === 'saved_awaiting_cleanup') return '✓ Saved — awaiting temporary cleanup';
+    if (st === 'uploaded_uncommitted' || (rec && rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId)) return '✓ Uploaded to Drive — finish saving';
+    if (st === 'uploading') return 'Uploading (interrupted — resumable)';
+    if (st === 'failed' || (rec && rec.lastError)) return '⚠️ Interrupted — tap to resume';
+    var f0 = (rec && rec.files && rec.files[0]) || null;
+    return f0 ? ('Waiting for upload · ' + fmtSize(f0.size)) : 'Ready to save';
   }
 
   var ARCHIVE_FOLDER_KEY = 'sj_drive_archive_folder_v1';
@@ -121,6 +180,207 @@
         tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
       });
     }).catch(function () {});
+  }
+
+  async function ensureLocalHashes(rec) {
+    if (!rec || !rec.files || !rec.files[0] || !rec.files[0].blob) return rec;
+    if (rec.localMd5 && rec.localCrc32 != null) return rec;
+    var RN = getRN();
+    if (!RN || !RN.computeBlobHashes) return rec;
+    try {
+      var h = await RN.computeBlobHashes(rec.files[0].blob);
+      var changed = false;
+      if (h.md5 && !rec.localMd5) { rec.localMd5 = h.md5; changed = true; }
+      if (h.crc32 != null && rec.localCrc32 == null) { rec.localCrc32 = h.crc32; changed = true; }
+      if (h.sha256 && !rec.localSha256) { rec.localSha256 = h.sha256; changed = true; }
+      if (changed) { try { await putPendingShare(rec); } catch (e) {} }
+    } catch (e) {}
+    return rec;
+  }
+
+  // Cryptographic / ID-verified reconciliation against cloud-synced library items.
+  // NEVER auto-clears based on filename or size alone!
+  async function reconcilePendingShares(cloudItems) {
+    var BL = getBL();
+    if (!BL || !BL.reconcilePendingShare || reconcileInFlight) return { cleaned: 0, remaining: ui.pendingShares.length };
+    reconcileInFlight = true;
+    try {
+      var list = await listPendingShares();
+      var items = Array.isArray(cloudItems) ? cloudItems : allLibraryItems();
+      var cleaned = 0;
+      var reconMap = {};
+      var remaining = [];
+
+      for (var i = 0; i < list.length; i++) {
+        var rec = list[i];
+        await ensureLocalHashes(rec);
+        var res = BL.reconcilePendingShare(rec, items);
+        if (res.action === 'auto_cleanup') {
+          await deletePendingShare(rec.id);
+          cleaned++;
+          continue;
+        }
+        reconMap[rec.id] = res;
+        remaining.push(rec);
+      }
+
+      ui.pendingShares = remaining;
+      ui.pendingRecon = reconMap;
+      if (cleaned > 0 || list.length > 0) render();
+      return { cleaned: cleaned, remaining: remaining.length };
+    } finally {
+      reconcileInFlight = false;
+    }
+  }
+
+  async function verifyPendingAgainstDriveItem(rec, cloudItem) {
+    var DC = getDC(), BL = getBL();
+    if (!DC || !BL || !rec || !cloudItem) return;
+    var meta = BL.parseItemMeta(cloudItem);
+    var fileId = meta.drive && meta.drive.fileId;
+    if (!fileId) { A.toast('No Drive file ID found on this library record.'); return; }
+    await ensureLocalHashes(rec);
+    if (!rec.localMd5) { A.toast('Could not compute local file hash for verification.'); return; }
+    try {
+      A.toast('Checking Drive file hash (MD5)…');
+      var dMeta = await DC.fetchFileMetadata(fileId);
+      var remoteMd5 = String((dMeta && dMeta.md5Checksum) || '').toLowerCase();
+      if (!remoteMd5) {
+        A.toast('Google Drive did not return an MD5 checksum for this item — kept safely for manual review.');
+        return;
+      }
+      if (remoteMd5 === rec.localMd5.toLowerCase()) {
+        // Exact cryptographic proof! Persist contentMd5 on cloud record (non-destructive) & clean up temp copy.
+        meta.contentMd5 = remoteMd5;
+        if (dMeta.sizeBytes && !meta.drive.sizeBytes) meta.drive.sizeBytes = dMeta.sizeBytes;
+        meta.drive.md5Checksum = remoteMd5;
+        if (!cloudItem.legacyId) {
+          try {
+            await A.saveLibraryItem(Object.assign({}, cloudItem, { metaJson: JSON.stringify(meta) }));
+          } catch (e) {}
+        }
+        await deletePendingShare(rec.id);
+        await reconcilePendingShares(allLibraryItems());
+        A.toast('Verified exact MD5 match in Drive ✓ Cleared temporary copy 🙏');
+      } else {
+        A.toast('Different file content (MD5 did not match) — kept safely so nothing is lost.');
+      }
+    } catch (err) {
+      recordDiagError('verify_drive_md5', err);
+      if (isDriveAuthError(err)) {
+        showDriveAuthRecovery(err, function () { verifyPendingAgainstDriveItem(rec, cloudItem); });
+      } else {
+        A.toast((err && err.message) || 'Could not verify Drive file right now');
+      }
+    }
+  }
+
+  async function openRepairPendingSharesModal() {
+    var BL = getBL();
+    if (!BL) return;
+    var recRes = await reconcilePendingShares(allLibraryItems());
+    var d = $('dlg'), f = $('dlgForm');
+    if (!d || !f) return;
+    if (d.open) { try { d.close(); } catch (e) {} }
+
+    if (!ui.pendingShares.length) {
+      f.innerHTML =
+        '<b>🔧 Pending Shares Check</b>' +
+        '<div class="small" style="margin:8px 0 12px;color:var(--text)">' +
+          (recRes.cleaned
+            ? ('Automatically verified and cleared <b>' + recRes.cleaned + '</b> completed temporary share' + (recRes.cleaned === 1 ? '' : 's') + '. Your share inbox is now clean. Hare Krishna 🙏')
+            : 'No pending Android shares are waiting on this device. Everything is clean. Hare Krishna 🙏') +
+        '</div>' +
+        '<div class="row" style="justify-content:flex-end"><button class="btn s p" value="cancel" formnovalidate>Done</button></div>';
+      d.onclose = null;
+      d.returnValue = '';
+      d.showModal();
+      return;
+    }
+
+    var rowsHtml = ui.pendingShares.map(function (ps, idx) {
+      var f0 = (ps.files && ps.files[0]) || null;
+      var recon = ui.pendingRecon[ps.id] || BL.reconcilePendingShare(ps, allLibraryItems());
+      var label = (ps.draft && ps.draft.title) || (f0 && f0.name) || ps.title || 'Shared item';
+      var stText = pendingStageLabel(ps, recon);
+      var matchInfo = '';
+      var btns = '';
+
+      if (ps.stage === 'saved_awaiting_cleanup' && ps.committedFingerprint) {
+        btns += '<button type="button" class="btn xs p" data-rp-clear="' + idx + '">✓ Clear finished temp</button>';
+      } else if (recon.action === 'resume_commit') {
+        btns += '<button type="button" class="btn xs p" data-rp-open="' + idx + '">✓ Finish saving (0 re-upload)</button>';
+      } else if (recon.action === 'suggest_verified_drive' && recon.item) {
+        matchInfo = '<div class="small" style="margin-top:3px;color:var(--saf2)">Matches saved Library item: <b>' + esc(recon.item.title) + '</b> (' + esc(recon.proof) + ')</div>';
+        btns += '<button type="button" class="btn xs p" data-rp-verify-md5="' + idx + '">🔐 Verify MD5 in Drive &amp; Clear</button>';
+        btns += '<button type="button" class="btn xs" data-rp-open="' + idx + '">Review</button>';
+      } else if (recon.action === 'verified_archive_duplicate' && recon.item) {
+        matchInfo = '<div class="small" style="margin-top:3px;color:var(--ok)">Exact content match (CRC-32 + size) in ZIP archive: <b>' + esc(recon.item.title) + '</b></div>';
+        btns += '<button type="button" class="btn xs p" data-rp-clear-zip="' + idx + '">✓ Keep ZIP copy &amp; clear temp</button>';
+        btns += '<button type="button" class="btn xs" data-rp-open="' + idx + '">Upload standalone &amp; link</button>';
+      } else {
+        if (recon.action === 'suggest_archive_match' && recon.item) {
+          matchInfo = '<div class="small" style="margin-top:3px">Same filename in ZIP (unverified content): ' + esc(recon.item.title) + '</div>';
+        }
+        btns += '<button type="button" class="btn xs p" data-rp-open="' + idx + '">Resume / Review</button>';
+      }
+
+      return '<div class="soft-card" style="margin:6px 0;padding:8px 10px">' +
+        '<div class="small" style="color:var(--text);overflow-wrap:anywhere"><b>' + esc(label) + '</b>' + (f0 ? (' · ' + esc(f0.name) + ' (' + fmtSize(f0.size) + ')') : '') + '</div>' +
+        '<div class="small" style="margin-top:2px">' + esc(stText) + (ps.localMd5 ? ' · Hash ready ✓' : '') + '</div>' +
+        matchInfo +
+        '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">' + btns + '</div>' +
+      '</div>';
+    }).join('');
+
+    f.innerHTML =
+      '<b>🔧 Repair Pending Shares</b>' +
+      '<div class="small" style="margin:4px 0 8px">' +
+        (recRes.cleaned ? ('Auto-cleared ' + recRes.cleaned + ' verified item(s). ') : '') +
+        'Unfinished shares are never cleared on filename or size alone — only cryptographic proof (MD5 / CRC-32) or your explicit confirmation.' +
+      '</div>' +
+      '<div style="max-height:52vh;overflow-y:auto">' + rowsHtml + '</div>' +
+      '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn s" value="cancel" formnovalidate>Close</button></div>';
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+
+    f.querySelectorAll('[data-rp-open]').forEach(function (b) {
+      b.onclick = function () {
+        var ps = ui.pendingShares[parseInt(b.dataset.rpOpen, 10)];
+        d.close();
+        if (ps) openShareReviewDialog(ps);
+      };
+    });
+    f.querySelectorAll('[data-rp-clear]').forEach(function (b) {
+      b.onclick = async function () {
+        var ps = ui.pendingShares[parseInt(b.dataset.rpClear, 10)];
+        if (!ps) return;
+        await deletePendingShare(ps.id);
+        await reconcilePendingShares(allLibraryItems());
+        A.toast('Cleared finished temporary copy ✓');
+        openRepairPendingSharesModal();
+      };
+    });
+    f.querySelectorAll('[data-rp-clear-zip]').forEach(function (b) {
+      b.onclick = async function () {
+        var ps = ui.pendingShares[parseInt(b.dataset.rpClearZip, 10)];
+        if (!ps) return;
+        await deletePendingShare(ps.id);
+        await reconcilePendingShares(allLibraryItems());
+        A.toast('Kept existing ZIP archive entry & cleared temp copy ✓');
+        openRepairPendingSharesModal();
+      };
+    });
+    f.querySelectorAll('[data-rp-verify-md5]').forEach(function (b) {
+      b.onclick = async function () {
+        var ps = ui.pendingShares[parseInt(b.dataset.rpVerifyMd5, 10)];
+        var recon = ps && ui.pendingRecon[ps.id];
+        if (!ps || !recon || !recon.item) return;
+        d.close();
+        await verifyPendingAgainstDriveItem(ps, recon.item);
+      };
+    });
   }
 
   /* ---------- Consistent In-App Confirmation Dialog (replaces native browser confirm()) ---------- */
@@ -185,6 +445,8 @@
       if (clean) localStorage.setItem(ARCHIVE_FOLDER_KEY, JSON.stringify(clean));
       else localStorage.removeItem(ARCHIVE_FOLDER_KEY);
     } catch (e) {}
+    if (clean) ui.diag.folderAuthStatus = 'Selected & saved';
+    else ui.diag.folderAuthStatus = 'Not configured';
     return clean;
   }
 
@@ -209,7 +471,10 @@
     });
   }
 
-  // Revalidates remembered folder access; NEVER silently saves to Drive root if folder selection is canceled!
+  // Revalidates remembered folder access with accurate error taxonomy:
+  // - auth / account_mismatch -> trigger Drive auth recovery & retry WITHOUT forcing folder re-selection!
+  // - network -> surface transient connectivity error WITHOUT forcing folder re-selection!
+  // - no_access / trashed_or_invalid / read_only -> request folder re-selection (NEVER silently fall back to Drive root!).
   async function ensureArchiveFolder(opts) {
     var o = opts || {};
     var DC = getDC();
@@ -218,24 +483,37 @@
 
     if (saved && saved.folderId) {
       var check = await DC.verifyFolderAccess(saved.folderId);
-      if (check.ok && check.folder) {
-        if (check.folder.name && check.folder.name !== saved.name) {
+      if (check.ok && (check.folder || check.id)) {
+        var verifiedName = (check.folder && check.folder.name) || check.name || saved.name;
+        var verifiedLink = (check.folder && check.folder.webViewLink) || check.webViewLink || saved.webViewLink;
+        ui.diag.folderAuthStatus = 'Verified ✓';
+        if (verifiedName && verifiedName !== saved.name) {
           saved = setSavedArchiveFolder({
             folderId: saved.folderId,
-            name: check.folder.name,
-            webViewLink: check.folder.webViewLink || saved.webViewLink
+            name: verifiedName,
+            webViewLink: verifiedLink
           });
         }
         return saved;
       }
-      if (check.reason === 'auth') {
-        var authErr = new Error('Your Google Drive session needs authorization. Tap Authorize & Resume to continue.');
-        authErr.code = 'DRIVE_AUTH_EXPIRED';
+      if (check.reason === 'auth' || check.reason === 'account_mismatch') {
+        ui.diag.folderAuthStatus = check.reason === 'account_mismatch' ? 'Wrong Google account' : 'Authorization refresh needed';
+        var authErr = new Error(check.message || 'Your Google Drive session needs authorization. Tap Authorize & Resume to continue.');
+        authErr.code = check.reason === 'account_mismatch' ? 'DRIVE_AUTH_MISMATCH' : 'DRIVE_AUTH_EXPIRED';
+        recordDiagError('folder_auth', authErr);
         throw authErr;
       }
+      if (check.reason === 'network') {
+        ui.diag.folderAuthStatus = 'Temporary network error';
+        var netErr = new Error(check.message || 'Could not reach Google Drive right now. Your remembered folder and draft are safely preserved — please retry when online.');
+        netErr.code = 'DRIVE_NETWORK_ERROR';
+        recordDiagError('folder_network', netErr);
+        throw netErr;
+      }
+      ui.diag.folderAuthStatus = 'Re-selection needed (' + (check.reason || 'no_access') + ')';
       var repick = await inAppConfirm({
         title: 'Re-select your private Drive folder',
-        bodyHtml: 'Sadhana Japa uses per-file Drive access (<code>drive.file</code>) and could not verify access to <b>' + esc(saved.name) + '</b>. Choose the folder again so uploads stay organized in your private archive (never dropped in Drive root).',
+        bodyHtml: 'Sadhana Japa uses per-file Drive access (<code>drive.file</code>) and Google Drive reported that <b>' + esc(saved.name) + '</b> needs folder permission refreshed (' + esc(check.message || check.reason || 'access check failed') + '). Choose the folder again so uploads stay organized in your private archive (never dropped in Drive root).',
         okLabel: 'Choose folder',
         cancelLabel: 'Cancel'
       });
@@ -258,6 +536,7 @@
     if (!err) return false;
     var code = String(err.code || '');
     if (code.indexOf('DRIVE_AUTH_') === 0) return true;
+    if (code === 'DRIVE_NETWORK_ERROR') return false;
     var msg = String(err.message || '');
     return /sign in|session expired|authorization|popup|token|401|same google account/i.test(msg);
   }
@@ -402,7 +681,11 @@
     if (!box || !A || !getBL()) return;
     var BL = getBL(), SL = getSL();
     var all = allLibraryItems();
-    var reviewCount = BL.filterLibrary(all, { tab: 'review' }).length + ui.pendingShares.length;
+    var activeCount = all.filter(function (x) { return x && x.status !== 'archived'; }).length;
+    var archivedCount = all.filter(function (x) { return x && x.status === 'archived'; }).length;
+    // Content review queue stays strictly separate from Android pending share operations
+    var reviewCount = BL.filterLibrary(all, { tab: 'review' }).length;
+    if (ui.tab === 'archived' && archivedCount === 0) ui.tab = 'recent';
     var filtered = BL.filterLibrary(all, {
       tab: ui.tab,
       query: ui.query,
@@ -432,22 +715,26 @@
       '</div>' +
       '<div class="small" style="margin-bottom:8px">Private searchable archive of devotional audio, PDFs, links, scripture notes, and mentor guidance. Large files stay in Google Drive (0 KB on phone).</div>';
 
-    // Pending Share Target banner (actionable states: uploaded-uncommitted, interrupted, or ready)
+    // Pending Share Target banner (separate from content Review queue; includes Repair action)
     if (ui.pendingShares.length) {
       html += '<div class="banner" style="margin:0 0 8px">' +
-        '<b>📥 ' + ui.pendingShares.length + ' pending shared item' + (ui.pendingShares.length === 1 ? '' : 's') + '</b>' +
+        '<div class="row" style="margin:0;align-items:center;justify-content:space-between;gap:6px">' +
+          '<b>📥 ' + ui.pendingShares.length + ' pending shared item' + (ui.pendingShares.length === 1 ? '' : 's') + '</b>' +
+          '<button type="button" class="btn xs" id="blRepairSharesBtn">🔧 Repair</button>' +
+        '</div>' +
         '<div class="small" style="margin-top:2px">Temporary copies stay safe until verified in Drive and saved to your Library.</div>' +
         ui.pendingShares.slice(0, 3).map(function (ps, idx) {
           var f0 = (ps.files && ps.files[0]) || null;
+          var recon = ui.pendingRecon[ps.id] || null;
           var label = (ps.draft && ps.draft.title) || (f0 && f0.name) || ps.title || 'Shared item';
-          var stText = (ps.verifiedDriveMeta && ps.verifiedDriveMeta.fileId)
-            ? '✓ Uploaded to Drive — finish saving'
-            : ps.lastError
-              ? ('⚠️ Interrupted — tap to resume')
-              : (f0 ? ('Upload pending · ' + fmtSize(f0.size)) : 'Ready to save');
-          var btnText = (ps.verifiedDriveMeta && ps.verifiedDriveMeta.fileId)
-            ? 'Finish saving'
-            : ps.lastError ? 'Resume' : 'Review';
+          var stText = pendingStageLabel(ps, recon);
+          var btnText = (ps.stage === 'saved_awaiting_cleanup')
+            ? 'Clear'
+            : (ps.verifiedDriveMeta && ps.verifiedDriveMeta.fileId)
+              ? 'Finish saving'
+              : (recon && (recon.action === 'suggest_verified_drive' || recon.action === 'verified_archive_duplicate'))
+                ? 'Resolve'
+                : ps.lastError ? 'Resume' : 'Review';
           return '<div class="row" style="margin:6px 0 0;gap:6px;align-items:center">' +
             '<div class="small" style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + esc(label.slice(0, 56)) + '</b><br>' + esc(stText) + '</div>' +
             '<button type="button" class="btn xs p" data-bl-open-share="' + idx + '">' + btnText + '</button>' +
@@ -459,19 +746,30 @@
     // Search box
     html += '<input type="text" id="blSearchIn" placeholder="Search verses, audio, Anjana, Raj…" value="' + esc(ui.query) + '">';
 
-    // Calm primary tabs
+    // Calm primary tabs (All clearly shows active count; Archived appears when archived records exist)
+    var tabDefs = [
+      ['recent', 'Recent'],
+      ['favorites', '★ Favorites'],
+      ['study', ui.studyBookFilter ? ('📖 ' + ui.studyBookFilter.label) : '📖 Study'],
+      ['review', 'Review' + (reviewCount ? ' (' + reviewCount + ')' : '')],
+      ['all', 'All (' + activeCount + ' active)']
+    ];
+    if (archivedCount > 0) {
+      tabDefs.push(['archived', '🗄️ Archived (' + archivedCount + ')']);
+    }
+
     html += '<div class="qchips" id="blTabs" style="margin-top:8px">' +
-      [
-        ['recent', 'Recent'],
-        ['favorites', '★ Favorites'],
-        ['study', ui.studyBookFilter ? ('📖 ' + ui.studyBookFilter.label) : '📖 Study'],
-        ['review', 'Review' + (reviewCount ? ' (' + reviewCount + ')' : '')],
-        ['all', 'All (' + all.length + ')']
-      ].map(function (t) {
+      tabDefs.map(function (t) {
         return '<button type="button" class="chip' + (ui.tab === t[0] ? ' on' : '') + '" data-bltab="' + t[0] + '">' + esc(t[1]) + '</button>';
       }).join('') +
       (ui.studyBookFilter ? '<button type="button" class="chip" id="blClearBookF">✕ Clear book filter</button>' : '') +
     '</div>';
+
+    if (ui.tab === 'archived') {
+      html += '<div class="small" style="margin-top:6px;color:var(--mute)">Archived items are hidden from All and Recent views, never deleted. Tap <b>Restore</b> on any item to bring it back.</div>';
+    } else if (ui.tab === 'all' && archivedCount > 0) {
+      html += '<div class="small" style="margin-top:5px;color:var(--mute)">Showing ' + activeCount + ' active item' + (activeCount === 1 ? '' : 's') + ' (' + archivedCount + ' archived hidden in 🗄️ Archived).</div>';
+    }
 
     // Progressive-disclosure Source & Category filters
     var activeFilterCount = (ui.category !== 'all' ? 1 : 0) + (ui.source !== 'all' ? 1 : 0);
@@ -505,6 +803,7 @@
       html += '<div class="small" style="padding:6px 0">' +
         (ui.tab === 'favorites' ? 'Star any resource to keep it handy here.'
           : ui.tab === 'review' ? 'Your review queue is clear. Hare Krishna 🙏'
+          : ui.tab === 'archived' ? 'No archived items.'
           : ui.tab === 'study' ? 'No library items linked to your current scripture study yet. Import chats or add notes with verse references (e.g. BG 2.47).'
           : 'Your Bhakti Library is ready. Tap “+ Add / Import” to pick files from Google Drive, index a WhatsApp study archive, or save a note.') +
         '</div>';
@@ -530,6 +829,8 @@
     var hasArchiveEntry = !!(meta.archive && meta.archive.fileId && meta.archive.entryPath);
     var sizeStr = fmtSize((meta.drive && meta.drive.sizeBytes) || meta.sizeBytes || (meta.archive && meta.archive.uncompressedSize) || 0);
     var sugMatch = meta.suggestedDriveMatch || null;
+    var isArchived = it.status === 'archived';
+    var isUnrelated = !!(BL.isUnrelatedNonDevotional && BL.isUnrelatedNonDevotional(it));
 
     var prov = [it.sourceLabel || BL.SOURCE_LABELS[it.sourceType] || 'Library'];
     if (it.sender) prov.push(it.sender);
@@ -544,6 +845,9 @@
     }).join('');
 
     var actionsHtml = '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:5px">';
+    if (isArchived && !it.legacyId) {
+      actionsHtml += '<button type="button" class="btn xs p" data-bl-restore="' + esc(it.id) + '">↩️ Restore</button>';
+    }
     if (driveLink) {
       actionsHtml += '<a class="btn xs p" target="_blank" rel="noopener" href="' + esc(driveLink) + '">↗ Open in Drive</a>';
       if (meta.drive && meta.drive.fileId && (it.category === 'audio' || it.category === 'image' || it.category === 'pdf')) {
@@ -555,13 +859,15 @@
     } else if (safeUrl) {
       actionsHtml += '<a class="btn xs p" target="_blank" rel="noopener" href="' + esc(safeUrl) + '">↗ Open link</a>';
     }
-    if (it.category === 'audio' || it.category === 'video') {
+    if (!isArchived && !isUnrelated && (it.category === 'audio' || it.category === 'video')) {
       actionsHtml += '<button type="button" class="btn xs" data-bl-hear="' + esc(it.id) + '">🎧 Log hearing</button>';
     }
-    if (it.category === 'guidance' || it.sourceType === 'whatsapp_anjana' || it.sourceType === 'whatsapp_raj') {
+    if (!isArchived && !isUnrelated && (it.category === 'guidance' || it.sourceType === 'whatsapp_anjana' || it.sourceType === 'whatsapp_raj')) {
       actionsHtml += '<button type="button" class="btn xs" data-bl-guidance="' + esc(it.id) + '">🙏 To Guidance</button>';
     }
-    actionsHtml += '<button type="button" class="btn xs" data-bl-sankalpa="' + esc(it.id) + '">🌅 Sankalpa</button>';
+    if (!isArchived && !isUnrelated) {
+      actionsHtml += '<button type="button" class="btn xs" data-bl-sankalpa="' + esc(it.id) + '">🌅 Sankalpa</button>';
+    }
     actionsHtml += '<button type="button" class="btn xs" data-bl-edit="' + esc(it.id) + '">Edit</button>';
     actionsHtml += '</div>';
 
@@ -585,15 +891,40 @@
       '</div>';
     }
 
+    // Concise caption/excerpt with expandable full-text view for longer teachings
+    var excerptHtml = '';
+    if (it.excerpt) {
+      if (it.excerpt.length > 220) {
+        excerptHtml =
+          '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere">' + esc(it.excerpt.slice(0, 217) + '…') + '</div>' +
+          '<details style="margin-top:3px"><summary class="small" style="cursor:pointer;color:var(--saf2)">Read full text</summary>' +
+            '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere">' + esc(it.excerpt) + '</div>' +
+          '</details>';
+      } else {
+        excerptHtml = '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere">' + esc(it.excerpt) + '</div>';
+      }
+    }
+
+    // OCR text is strictly separated from captions & shown ONLY via progressive disclosure!
+    var ocrVisibleText = (meta.ocr && (meta.ocr.cleanText || meta.ocr.text || '')) || '';
+    var ocrHtml = '';
+    if (ocrVisibleText && ocrVisibleText !== it.excerpt) {
+      var ocrConfLbl = (meta.ocr && meta.ocr.confidence) ? (' · ' + Math.round(meta.ocr.confidence) + '%') : '';
+      ocrHtml = '<details style="margin-top:4px"><summary class="small" style="cursor:pointer;color:var(--mute)">🔍 Recognized text (on-device OCR' + ocrConfLbl + ')</summary>' +
+        '<div class="small" style="margin-top:4px;padding:6px 8px;background:var(--bg);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(ocrVisibleText) + '</div>' +
+      '</details>';
+    }
+
     return '<div class="jentry" style="cursor:default">' +
       '<div class="jentry-hd" style="align-items:flex-start">' +
         '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + cm.icon + ' ' + esc(it.title) + '</b></div>' +
         '<button type="button" class="btn xs" data-bl-fav="' + esc(it.id) + '" aria-label="Toggle favorite" style="flex:none;padding:2px 8px">' + (it.favorite ? '★' : '☆') + '</button>' +
       '</div>' +
-      '<div class="small" style="margin-top:2px;overflow-wrap:anywhere">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (sm.kind === 'drive_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span></div>' +
+      '<div class="small" style="margin-top:2px;overflow-wrap:anywhere">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (sm.kind === 'drive_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span>' + (isArchived ? ' · <span class="mtag">Archived</span>' : '') + '</div>' +
       (refsHtml ? '<div style="margin-top:4px">' + refsHtml + '</div>' : '') +
       ctxHtml +
-      (it.excerpt ? '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere">' + esc(it.excerpt.length > 260 ? (it.excerpt.slice(0, 257) + '…') : it.excerpt) + '</div>' : '') +
+      excerptHtml +
+      ocrHtml +
       (it.notes ? '<div class="small" style="margin-top:3px;color:var(--saf2);overflow-wrap:anywhere">Note: ' + esc(it.notes) + '</div>' : '') +
       sugHtml +
       actionsHtml +
@@ -602,6 +933,14 @@
 
   function findItem(id) {
     return allLibraryItems().find(function (x) { return x && x.id === id; }) || null;
+  }
+
+  async function restoreArchivedItem(itemId) {
+    var it = findItem(itemId);
+    if (!it || it.legacyId) return;
+    await A.saveLibraryItem(Object.assign({}, it, { status: 'saved' }));
+    render();
+    A.toast('Restored to Bhakti Library 🙏');
   }
 
   function bindMainEvents(box) {
@@ -618,6 +957,8 @@
     }
     var addBtn = $('blAddMenuBtn');
     if (addBtn) addBtn.onclick = openAddImportMenu;
+    var repBtn = $('blRepairSharesBtn');
+    if (repBtn) repBtn.onclick = openRepairPendingSharesModal;
     var clrBook = $('blClearBookF');
     if (clrBook) clrBook.onclick = function () { ui.studyBookFilter = null; render(); };
 
@@ -642,7 +983,11 @@
       var os = e.target.closest('[data-bl-open-share]');
       if (os) {
         var idx = parseInt(os.dataset.blOpenShare, 10) || 0;
-        if (ui.pendingShares[idx]) openShareReviewDialog(ui.pendingShares[idx]);
+        var rec = ui.pendingShares[idx];
+        if (!rec) return;
+        var recon = ui.pendingRecon[rec.id] || null;
+        if (recon && recon.action === 'suggest_verified_drive') { openRepairPendingSharesModal(); return; }
+        openShareReviewDialog(rec);
         return;
       }
       var pr = e.target.closest('[data-bl-prayer]');
@@ -651,6 +996,8 @@
         if (card) { card.classList.remove('hide'); card.open = true; card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         return;
       }
+      var rst = e.target.closest('[data-bl-restore]');
+      if (rst) { restoreArchivedItem(rst.dataset.blRestore); return; }
       var fav = e.target.closest('[data-bl-fav]');
       if (fav) { toggleFavorite(fav.dataset.blFav); return; }
       var hear = e.target.closest('[data-bl-hear]');
@@ -1269,7 +1616,7 @@
         fileName: firstFile.name,
         onImported: async function () {
           await deletePendingShare(rec.id);
-          ui.pendingShares = await listPendingShares();
+          await reconcilePendingShares(allLibraryItems());
           render();
         }
       });
@@ -1309,7 +1656,10 @@
       scriptureRefs: cleaned.scriptureRefs || [],
       keywords: cleaned.keywords || [],
       ocrExcerpt: '',
+      ocrCleanText: '',
+      ocrRawText: '',
       ocrConfidence: 0,
+      isPurportQuote: false,
       namingSource: cleaned.titleSource || '',
       titleManuallyEdited: false
     }, prevDraft || {});
@@ -1372,7 +1722,7 @@
     var autoStatusHtml = (canLocalScan || draft.url)
       ? '<div id="shAutoBox" class="row" style="margin:4px 0 6px;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap">' +
           '<div class="small" id="shAutoStatus" style="flex:1;min-width:0;overflow-wrap:anywhere">' +
-            (draft.ocrExcerpt ? '✨ Text recognized on device · edit title anytime' : (canLocalScan ? 'On-device title detection ready (private, 0 uploads)' : '')) +
+            ((draft.ocrCleanText || draft.ocrExcerpt) ? '✨ Text recognized on device (kept separate from caption) · edit title anytime' : (canLocalScan ? 'On-device title detection ready (private, 0 uploads)' : '')) +
           '</div>' +
           (canLocalScan ? '<button type="button" class="btn xs" id="shScanBtn">🔍 Scan on device</button>' : '') +
         '</div>'
@@ -1385,10 +1735,12 @@
         'Review or edit if needed, then tap Save.' +
       '</div>' +
       errBannerHtml +
+      '<div id="shDupBox"></div>' +
       fileBannerHtml +
       '<label class="f"><span>Title</span><input type="text" id="shTitle" value="' + esc(draft.title) + '"></label>' +
       autoStatusHtml +
       '<div id="shExtractedTags" style="margin:0 0 6px"></div>' +
+      '<div id="shOcrPreview" style="margin:0 0 6px"></div>' +
       '<div style="margin:6px 0">' +
         '<div class="small" style="margin-bottom:4px">Source attribution</div>' +
         '<div class="qchips" id="shSrcChips">' +
@@ -1407,7 +1759,7 @@
           }).join('') +
         '</select></label>' +
       '</div>' +
-      '<label class="f"><span>Caption / notes</span><textarea id="shText" style="min-height:70px;font-family:var(--sans)">' + esc(draft.excerpt) + '</textarea></label>' +
+      '<label class="f"><span>Caption / notes (kept separate from OCR)</span><textarea id="shText" style="min-height:70px;font-family:var(--sans)">' + esc(draft.excerpt) + '</textarea></label>' +
       (!firstFile ? '<input type="file" id="shAttachIn" class="hide">' : '') +
       '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">' +
         (alreadyVerifiedDrive
@@ -1441,17 +1793,99 @@
 
     function renderExtractedBadges() {
       var box = f.querySelector('#shExtractedTags');
-      if (!box) return;
-      var parts = [];
-      (draft.scriptureRefs || []).slice(0, 4).forEach(function (r) {
-        parts.push('<span class="mtag">📖 ' + esc(r) + '</span>');
-      });
-      (draft.keywords || []).slice(0, 5).forEach(function (k) {
-        parts.push('<span class="mtag">' + esc(k) + '</span>');
-      });
-      box.innerHTML = parts.join('');
+      if (box) {
+        var parts = [];
+        (draft.scriptureRefs || []).slice(0, 4).forEach(function (r) {
+          parts.push('<span class="mtag">📖 ' + esc(r) + '</span>');
+        });
+        (draft.keywords || []).slice(0, 5).forEach(function (k) {
+          parts.push('<span class="mtag">' + esc(k) + '</span>');
+        });
+        box.innerHTML = parts.join('');
+      }
+      var ocrBox = f.querySelector('#shOcrPreview');
+      var ocrShown = draft.ocrCleanText || draft.ocrExcerpt || '';
+      if (ocrBox) {
+        if (ocrShown) {
+          ocrBox.innerHTML = '<details><summary class="small" style="cursor:pointer;color:var(--mute)">🔍 Recognized OCR text (' + Math.round(draft.ocrConfidence || 0) + '% · saved separately for search)</summary>' +
+            '<div class="small" style="margin-top:4px;padding:6px 8px;background:var(--bg);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere">' + esc(ocrShown) + '</div></details>';
+        } else {
+          ocrBox.innerHTML = '';
+        }
+      }
     }
     renderExtractedBadges();
+
+    // Cross-source duplicate detection (checks MD5 vs Drive & CRC-32+size vs ZIP archive without blocking UI!)
+    if (firstFile && !alreadyVerifiedDrive && BL.reconcilePendingShare) {
+      (async function checkCrossSourceDup() {
+        await ensureLocalHashes(rec);
+        if (!dialogActive) return;
+        var recon = BL.reconcilePendingShare(rec, allLibraryItems());
+        ui.pendingRecon[rec.id] = recon;
+        var dupBox = f.querySelector('#shDupBox');
+        if (!dupBox || !recon) return;
+
+        if (recon.action === 'auto_cleanup') {
+          await deletePendingShare(rec.id);
+          await reconcilePendingShares(allLibraryItems());
+          d.close();
+          A.toast('Already verified in Drive & Bhakti Library ✓ Cleared duplicate temp copy 🙏');
+          return;
+        }
+        if (recon.action === 'verified_archive_duplicate' && recon.item) {
+          var arItem = recon.item;
+          dupBox.innerHTML =
+            '<div class="soft-card" style="margin:8px 0;padding:8px 10px;border-color:var(--ok)">' +
+              '<b>✓ Identical file already in your WhatsApp ZIP archive</b>' +
+              '<div class="small" style="margin-top:3px;overflow-wrap:anywhere">Verified by exact content checksum (CRC-32 + size) against: <b>' + esc(arItem.title) + '</b>' +
+                (arItem.sourceLabel ? (' · ' + esc(arItem.sourceLabel)) : '') + (arItem.originDate ? (' · ' + esc(arItem.originDate)) : '') +
+              '</div>' +
+              '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
+                '<button type="button" class="btn xs p" id="shReuseZipBtn">✓ Reuse ZIP entry &amp; clear temp</button>' +
+                '<button type="button" class="btn xs" id="shLinkZipDriveBtn">☁️ Upload standalone &amp; link to ZIP entry</button>' +
+              '</div>' +
+            '</div>';
+          var reuseBtn = dupBox.querySelector('#shReuseZipBtn');
+          if (reuseBtn) {
+            reuseBtn.onclick = async function () {
+              await deletePendingShare(rec.id);
+              await reconcilePendingShares(allLibraryItems());
+              d.close();
+              A.toast('Reused existing ZIP archive record & cleared temp copy 🙏');
+            };
+          }
+          var linkZipBtn = dupBox.querySelector('#shLinkZipDriveBtn');
+          if (linkZipBtn) {
+            linkZipBtn.onclick = function () {
+              executeWorkflow('upload', captureDraft(), arItem);
+            };
+          }
+        } else if (recon.action === 'suggest_verified_drive' && recon.item) {
+          var drItem = recon.item;
+          dupBox.innerHTML =
+            '<div class="banner" style="margin:8px 0;padding:8px 10px">' +
+              '<b>🔎 Already in Google Drive?</b>' +
+              '<div class="small" style="margin-top:2px;overflow-wrap:anywhere">Matches <b>' + esc(drItem.title) + '</b> (' + esc(recon.proof) + '). Verify its MD5 checksum in Drive before uploading a duplicate.</div>' +
+              '<div class="row" style="margin:6px 0 0;justify-content:flex-start;gap:6px">' +
+                '<button type="button" class="btn xs p" id="shVerifyMd5Btn">🔐 Verify MD5 in Drive &amp; Clear</button>' +
+              '</div>' +
+            '</div>';
+          var vBtn = dupBox.querySelector('#shVerifyMd5Btn');
+          if (vBtn) {
+            vBtn.onclick = async function () {
+              d.close();
+              await verifyPendingAgainstDriveItem(rec, drItem);
+            };
+          }
+        } else if (recon.action === 'suggest_archive_match' && recon.item) {
+          dupBox.innerHTML =
+            '<div class="soft-card" style="margin:8px 0;padding:6px 10px">' +
+              '<div class="small" style="overflow-wrap:anywhere">ℹ️ Similar filename found in ZIP archive (<b>' + esc(recon.item.title) + '</b>), but identical content is not verified yet.</div>' +
+            '</div>';
+        }
+      })();
+    }
 
     // Automatic & on-demand privacy-preserving naming (never overwrites manual edits!)
     async function runSmartNaming(forceOcr) {
@@ -1480,9 +1914,12 @@
 
         if (res.scriptureRefs && res.scriptureRefs.length) draft.scriptureRefs = res.scriptureRefs;
         if (res.keywords && res.keywords.length) draft.keywords = res.keywords;
-        if (res.ocrExcerpt) {
-          draft.ocrExcerpt = res.ocrExcerpt;
+        if (res.ocrCleanText || res.ocrExcerpt) {
+          draft.ocrCleanText = res.ocrCleanText || res.ocrExcerpt;
+          draft.ocrExcerpt = draft.ocrCleanText;
+          draft.ocrRawText = res.ocrRawText || draft.ocrCleanText;
           draft.ocrConfidence = res.ocrConfidence || 0;
+          draft.isPurportQuote = !!res.isPurportQuote;
         }
         renderExtractedBadges();
 
@@ -1515,7 +1952,7 @@
 
     // Automatically suggest title when generic (image/PDF/audio/video/YouTube URL) without blocking the UI!
     var isYtUrl = !!(draft.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(draft.url));
-    if (RN && !titleTouched && !draft.ocrExcerpt && ((cleaned.titleIsGeneric && (isImageFile || isPdfFile || isAudioVideoFile)) || (isYtUrl && cleaned.titleIsGeneric))) {
+    if (RN && !titleTouched && !(draft.ocrCleanText || draft.ocrExcerpt) && ((cleaned.titleIsGeneric && (isImageFile || isPdfFile || isAudioVideoFile)) || (isYtUrl && cleaned.titleIsGeneric))) {
       setTimeout(function () { if (dialogActive && !titleTouched) runSmartNaming(false); }, 60);
     }
 
@@ -1553,8 +1990,11 @@
         url: draft.url || '',
         scriptureRefs: draft.scriptureRefs || [],
         keywords: draft.keywords || [],
-        ocrExcerpt: draft.ocrExcerpt || '',
+        ocrExcerpt: draft.ocrCleanText || draft.ocrExcerpt || '',
+        ocrCleanText: draft.ocrCleanText || draft.ocrExcerpt || '',
+        ocrRawText: draft.ocrRawText || '',
         ocrConfidence: draft.ocrConfidence || 0,
+        isPurportQuote: !!draft.isPurportQuote,
         namingSource: titleTouched ? 'manual' : (draft.namingSource || ''),
         titleManuallyEdited: !!titleTouched
       };
@@ -1572,6 +2012,7 @@
           else A.toast('Folder selection canceled');
           openShareReviewDialog(rec);
         } catch (err) {
+          recordDiagError('choose_folder', err);
           if (isDriveAuthError(err)) {
             showDriveAuthRecovery(err, function () { openShareReviewDialog(rec); }, function () { openShareReviewDialog(rec); });
           } else {
@@ -1591,13 +2032,14 @@
         if (!picked) return;
         rec.draft = captureDraft();
         rec.files = [{ name: picked.name, type: picked.type || 'application/octet-stream', size: picked.size, blob: picked }];
+        delete rec.localMd5; delete rec.localCrc32; delete rec.localSha256;
         await putPendingShare(rec);
         d.close();
         openShareReviewDialog(rec);
       };
     }
 
-    async function executeWorkflow(mode, capturedDraft) {
+    async function executeWorkflow(mode, capturedDraft, targetExistingItem) {
       scanAborted = true;
       revokeShareThumbUrl();
       var activeDraft = capturedDraft || captureDraft();
@@ -1606,10 +2048,12 @@
         'Preparing…'
       );
       try {
+        await ensureLocalHashes(rec);
         var res = await BL.runShareFinalization({
           rec: rec,
           draft: activeDraft,
           mode: mode,
+          targetExistingItem: targetExistingItem || null,
           todayKey: A.todayKey(),
           putPending: putPendingShare,
           deletePending: deletePendingShare,
@@ -1643,10 +2087,12 @@
           }
         });
         prog.close();
-        ui.pendingShares = await listPendingShares();
+        ui.diag.lastErrorStage = '';
+        ui.diag.lastErrorMessage = '';
+        await reconcilePendingShares(allLibraryItems());
         render();
         if (res.cleanedUp && res.driveMeta) {
-          A.toast('Saved & verified in Drive ✓ Local temp cleared 🙏');
+          A.toast(targetExistingItem ? 'Uploaded & linked to existing ZIP record ✓ Local temp cleared 🙏' : 'Saved & verified in Drive ✓ Local temp cleared 🙏');
         } else if (res.cleanedUp) {
           A.toast('Saved to Bhakti Library ✓ 🙏');
         } else {
@@ -1654,6 +2100,7 @@
         }
       } catch (err) {
         prog.close();
+        recordDiagError('share_' + mode, err);
         ui.pendingShares = await listPendingShares();
         render();
         if (err && (err.code === 'FOLDER_SELECTION_CANCELED' || err.code === 'PICK_CANCELED')) {
@@ -1664,7 +2111,7 @@
         if (isDriveAuthError(err)) {
           showDriveAuthRecovery(
             err,
-            function () { executeWorkflow(mode, activeDraft); },
+            function () { executeWorkflow(mode, activeDraft, targetExistingItem); },
             function () { openShareReviewDialog(rec); }
           );
           return;
@@ -1678,7 +2125,7 @@
           okLabel: driveDone ? 'Finish saving' : 'Retry now',
           cancelLabel: 'Back to review'
         });
-        if (retryNow) executeWorkflow(mode, activeDraft);
+        if (retryNow) executeWorkflow(mode, activeDraft, targetExistingItem);
         else openShareReviewDialog(rec);
       }
     }
@@ -1711,23 +2158,24 @@
         return;
       }
       await deletePendingShare(rec.id);
-      ui.pendingShares = await listPendingShares();
+      await reconcilePendingShares(allLibraryItems());
       render();
       A.toast('Temporary share discarded');
     };
   }
 
-  /* ---------- Non-Destructive "Improve Library Titles" Tool (Preview & Approval, Selective On-Demand Scan) ---------- */
+  /* ---------- Non-Destructive "Improve Library Titles" Tool (Confidence-Gated Preview, Filter Chips & Batch Review) ---------- */
   function openImproveTitlesTool() {
     var BL = getBL(), DC = getDC(), RN = getRN();
     if (!BL) return;
     var selfNames = getSelfNames();
-    var candidates = BL.findImprovableLibraryItems(allLibraryItems(), { selfNames: selfNames });
+    var candidates = BL.findImprovableLibraryItems(allLibraryItems(), { selfNames: selfNames, includeManual: true });
+    var improvableOnly = candidates.filter(function (c) { return !c.isManual; });
 
     var d = $('dlg'), f = $('dlgForm');
     if (d.open) { try { d.close(); } catch (e) {} }
 
-    if (!candidates.length) {
+    if (!improvableOnly.length && !candidates.length) {
       f.innerHTML =
         '<b>✨ Improve Library Titles</b>' +
         '<div class="small" style="margin:8px 0 12px;color:var(--text)">All active library titles look descriptive already (manually edited titles are always preserved). Hare Krishna 🙏</div>' +
@@ -1738,39 +2186,84 @@
       return;
     }
 
-    // Track per-row state: proposedTitle, approved checkbox, scanned status, extracted refs/keywords/ocr
+    function sourceBadgeLabel(src) {
+      if (src === 'ocr') return 'OCR';
+      if (src === 'caption') return 'Caption';
+      if (src === 'accompanying_message') return 'Chat context';
+      if (src === 'media_metadata') return 'File metadata';
+      if (src === 'webpage_title' || src === 'youtube_oembed') return 'Webpage title';
+      if (src === 'scripture_ref' || src === 'vedabase_url' || src === 'vanisource_url') return 'Scripture ref';
+      if (src === 'filename') return 'Filename';
+      if (src === 'manual') return 'Manual';
+      return '';
+    }
+
     var rows = candidates.map(function (c) {
-      var hasReadyChange = !!(c.proposal && c.proposal.changed && c.proposal.sufficientEvidence);
+      var hasReadyChange = !c.isManual && !!(c.proposal && c.proposal.changed && c.proposal.sufficientEvidence);
       var cleanExcerpt = c.hasNoise && BL.stripWhatsAppShareNoise ? BL.stripWhatsAppShareNoise(c.item.excerpt || '', selfNames) : (c.item.excerpt || '');
-      var noiseCleanup = c.hasNoise && (cleanExcerpt !== (c.item.excerpt || ''));
+      var hasCaptionNoise = !!(c.hasNoise && cleanExcerpt !== (c.item.excerpt || ''));
       return {
         id: c.item.id,
         item: c.item,
         meta: c.meta,
         fileName: c.fileName,
+        isManual: !!c.isManual,
+        buckets: c.buckets || [],
         canScanMedia: c.canScanMedia,
         mediaLocation: c.mediaLocation,
         hasNoise: c.hasNoise,
+        hasCaptionNoise: hasCaptionNoise,
         cleanExcerpt: cleanExcerpt,
+        cleanCaptionOnly: hasCaptionNoise,
         proposedTitle: hasReadyChange ? c.proposal.title : '',
-        reason: hasReadyChange ? c.proposal.reason : (noiseCleanup ? 'Clean WhatsApp boilerplate' : (c.canScanMedia ? 'Needs selective on-device scan' : 'Insufficient evidence — enter manually if desired')),
-        source: hasReadyChange ? c.proposal.source : '',
+        confidence: (c.proposal && c.proposal.confidence) || 'none',
+        reason: c.isManual
+          ? 'Manually approved title (protected)'
+          : (hasReadyChange ? c.proposal.reason : (hasCaptionNoise ? 'WhatsApp boilerplate in caption (title unchanged)' : (c.canScanMedia ? 'Needs selective on-device scan' : 'Insufficient evidence — enter manually if desired'))),
+        source: hasReadyChange ? c.proposal.source : (c.isManual ? 'manual' : ''),
         scriptureRefs: (c.proposal && c.proposal.scriptureRefs) || [],
         keywords: (c.proposal && c.proposal.keywords) || [],
-        ocrExcerpt: (c.proposal && c.proposal.ocrExcerpt) || '',
+        ocrCleanText: (c.proposal && c.proposal.ocrExcerpt) || '',
+        ocrRawText: (c.proposal && c.proposal.ocrRawText) || '',
         ocrConfidence: 0,
-        approved: hasReadyChange || noiseCleanup,
+        isPurportQuote: !!(c.proposal && c.proposal.isPurportQuote),
+        // Confidence-gated default selection: ONLY well-supported high-confidence improvements pre-checked!
+        approved: !c.isManual && !!c.autoApprove,
         scanning: false,
         scanned: false,
         scanNote: ''
       };
     });
 
+    var activeBucket = 'all';
     var limit = 15;
     var busyBatch = false;
 
+    function filteredRows() {
+      if (activeBucket === 'manual_edited') return rows.filter(function (r) { return r.isManual; });
+      if (activeBucket === 'all') return rows.filter(function (r) { return !r.isManual; });
+      return rows.filter(function (r) { return !r.isManual && r.buckets.indexOf(activeBucket) >= 0; });
+    }
+
+    function rowHasActionableChange(r) {
+      if (r.isManual) return false;
+      var hasTitle = !!(r.proposedTitle && r.proposedTitle.trim() && r.proposedTitle.trim() !== r.item.title);
+      var hasCap = !!(r.hasCaptionNoise && r.cleanCaptionOnly);
+      return hasTitle || hasCap;
+    }
+
+    function countApprovedReady() {
+      return rows.filter(function (r) { return r.approved && rowHasActionableChange(r); }).length;
+    }
+
+    function updateApplyBtn() {
+      var cnt = countApprovedReady();
+      var ab = f.querySelector('#impApplyBtn');
+      if (ab) { ab.disabled = cnt === 0 || busyBatch; ab.textContent = '✓ Apply ' + cnt + ' approved'; }
+    }
+
     async function scanSingleRow(row) {
-      if (!RN || !DC || !row.canScanMedia || row.scanning) return;
+      if (!RN || !DC || !row.canScanMedia || row.scanning || row.isManual) return;
       row.scanning = true;
       row.scanNote = 'Fetching single resource on demand…';
       renderImproveModal();
@@ -1802,20 +2295,26 @@
           }
         });
         row.scanned = true;
+        if (res.ocrCleanText || res.ocrExcerpt) {
+          row.ocrCleanText = res.ocrCleanText || res.ocrExcerpt;
+          row.ocrRawText = res.ocrRawText || row.ocrCleanText;
+          row.ocrConfidence = res.ocrConfidence || 0;
+          row.isPurportQuote = !!res.isPurportQuote;
+        }
         if (res.sufficientEvidence && res.title && res.title !== row.item.title) {
           row.proposedTitle = res.title;
+          row.confidence = res.confidence || 'review';
           row.reason = res.reason;
           row.source = res.source;
           row.scriptureRefs = res.scriptureRefs || [];
           row.keywords = res.keywords || [];
-          row.ocrExcerpt = res.ocrExcerpt || '';
-          row.ocrConfidence = res.ocrConfidence || 0;
-          row.approved = true;
-          row.scanNote = '✓ ' + res.reason;
+          row.approved = res.confidence === 'high';
+          row.scanNote = (res.confidence === 'high' ? '✓ ' : '🔎 Review: ') + res.reason;
         } else {
           row.scanNote = res.ocrOffline ? 'Offline — connect once for on-device OCR' : 'No readable title/text found (kept untouched)';
         }
       } catch (err) {
+        recordDiagError('improve_scan', err);
         if (isDriveAuthError(err)) {
           row.scanning = false;
           row.scanNote = 'Drive authorization needed';
@@ -1831,10 +2330,10 @@
 
     async function fetchYoutubeTitlesForRows() {
       if (!RN || busyBatch) return;
-      var ytRows = rows.filter(function (r) {
-        return !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url);
+      var ytRows = filteredRows().filter(function (r) {
+        return !r.isManual && !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url);
       }).slice(0, 10);
-      if (!ytRows.length) { A.toast('No generic YouTube links waiting for titles'); return; }
+      if (!ytRows.length) { A.toast('No generic YouTube links waiting for titles in this filter'); return; }
       busyBatch = true;
       renderImproveModal();
       var found = 0;
@@ -1853,6 +2352,7 @@
             });
             if (prop.sufficientEvidence && prop.title) {
               r.proposedTitle = prop.title;
+              r.confidence = 'high';
               r.reason = 'YouTube title';
               r.source = 'youtube_oembed';
               r.scriptureRefs = prop.scriptureRefs || [];
@@ -1869,52 +2369,125 @@
     }
 
     function renderImproveModal() {
-      var shown = rows.slice(0, limit);
-      var readyCount = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
-      var ytPending = rows.filter(function (r) { return !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url); }).length;
-      var mediaScanCount = rows.filter(function (r) { return r.canScanMedia && !r.scanned; }).length;
+      var vis = filteredRows();
+      var shown = vis.slice(0, limit);
+      var readyCount = countApprovedReady();
+      var ytPending = vis.filter(function (r) { return !r.isManual && !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url); }).length;
+      var mediaScanCount = vis.filter(function (r) { return !r.isManual && r.canScanMedia && !r.scanned; }).length;
+      var highPreCount = rows.filter(function (r) { return !r.isManual && r.confidence === 'high' && r.proposedTitle; }).length;
+
+      function bCount(key) {
+        if (key === 'all') return rows.filter(function (r) { return !r.isManual; }).length;
+        if (key === 'manual_edited') return rows.filter(function (r) { return r.isManual; }).length;
+        return rows.filter(function (r) { return !r.isManual && r.buckets.indexOf(key) >= 0; }).length;
+      }
+
+      var bucketChips = [
+        ['all', 'All (' + bCount('all') + ')'],
+        ['missing_generic', 'Generic (' + bCount('missing_generic') + ')'],
+        ['images_ocr', 'Images/PDF (' + bCount('images_ocr') + ')'],
+        ['audio_video', 'Audio/Video (' + bCount('audio_video') + ')'],
+        ['scripture', 'Scripture (' + bCount('scripture') + ')'],
+        ['links', 'Links (' + bCount('links') + ')'],
+        ['boilerplate', 'WhatsApp noise (' + bCount('boilerplate') + ')'],
+        ['manual_edited', '🔒 Manual (' + bCount('manual_edited') + ')']
+      ];
 
       f.innerHTML =
         '<b>✨ Improve Library Titles</b>' +
-        '<div class="small" style="margin:4px 0 8px">Found <b>' + rows.length + '</b> generic or noisy title' + (rows.length === 1 ? '' : 's') + '. Manually edited titles, original filenames, Drive links, and fingerprints are always preserved. Nothing changes until you approve.</div>' +
-        '<div class="row" style="margin:0 0 8px;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
-          (ytPending ? '<button type="button" class="btn xs" id="impYtBtn"' + (busyBatch ? ' disabled' : '') + '>🌐 Fetch YouTube titles (' + ytPending + ')</button>' : '') +
-          (mediaScanCount ? '<button type="button" class="btn xs" id="impScanTopBtn"' + (busyBatch ? ' disabled' : '') + '>🔍 Scan next 3 on device</button>' : '') +
+        '<div class="small" style="margin:4px 0 8px"><b>' + bCount('all') + '</b> improvable item' + (bCount('all') === 1 ? '' : 's') +
+          ' · <b>' + highPreCount + '</b> high-confidence pre-selected (ambiguous suggestions stay unchecked). Manually edited titles, original filenames, Drive links, and fingerprints are always protected.</div>' +
+        '<div class="qchips" id="impBucketChips" style="margin:0 0 6px">' +
+          bucketChips.map(function (bc) {
+            return '<button type="button" class="chip' + (activeBucket === bc[0] ? ' on' : '') + '" data-imp-bucket="' + bc[0] + '">' + esc(bc[1]) + '</button>';
+          }).join('') +
         '</div>' +
-        '<div style="max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
-          shown.map(function (r, idx) {
+        (activeBucket !== 'manual_edited'
+          ? '<div class="row" style="margin:0 0 8px;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
+              '<button type="button" class="btn xs" id="impSelVis"' + (busyBatch ? ' disabled' : '') + '>Select visible</button>' +
+              '<button type="button" class="btn xs" id="impDeselVis"' + (busyBatch ? ' disabled' : '') + '>Deselect visible</button>' +
+              '<button type="button" class="btn xs" id="impClrAll"' + (busyBatch ? ' disabled' : '') + '>Clear all</button>' +
+              (ytPending ? '<button type="button" class="btn xs" id="impYtBtn"' + (busyBatch ? ' disabled' : '') + '>🌐 Fetch YouTube (' + ytPending + ')</button>' : '') +
+              (mediaScanCount ? '<button type="button" class="btn xs" id="impScanTopBtn"' + (busyBatch ? ' disabled' : '') + '>🔍 Scan next 3</button>' : '') +
+            '</div>'
+          : '<div class="small" style="margin:0 0 8px;color:var(--mute)">Manually approved titles are protected from automatic renames. Use Edit on any library card if you want to adjust one manually.</div>') +
+        '<div style="max-height:44vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
+          (shown.length ? shown.map(function (r) {
+            var rIdx = rows.indexOf(r);
             var cm = BL.CATEGORY_META[r.item.category] || { icon: '📝' };
+            if (r.isManual) {
+              return '<div style="padding:7px 0;border-bottom:1px solid var(--line-soft)">' +
+                '<div class="small" style="color:var(--text);overflow-wrap:anywhere">🔒 <b>' + cm.icon + ' ' + esc(r.item.title) + '</b></div>' +
+                '<div class="small" style="margin-top:2px;color:var(--mute)">Protected manually edited title' + (r.fileName ? (' · File: ' + esc(r.fileName)) : '') + '</div>' +
+              '</div>';
+            }
+            var srcTag = sourceBadgeLabel(r.source);
+            var confTag = r.proposedTitle
+              ? (r.confidence === 'high'
+                ? '<span class="state-tag completed" style="font-size:11px">High confidence</span>'
+                : '<span class="mtag">Review</span>')
+              : '';
+            var srcPill = srcTag ? (' <span class="mtag">' + esc(srcTag) + '</span>') : '';
             return '<div style="padding:7px 0;border-bottom:1px solid var(--line-soft)">' +
               '<label class="chk" style="min-height:30px;font-size:13px;align-items:flex-start">' +
-                '<input type="checkbox" data-imp-chk="' + idx + '"' + (r.approved ? ' checked' : '') + '>' +
+                '<input type="checkbox" data-imp-chk="' + rIdx + '"' + (r.approved ? ' checked' : '') + '>' +
                 '<span style="flex:1;min-width:0;overflow-wrap:anywhere">' +
-                  '<div class="small" style="opacity:.8">Current: ' + cm.icon + ' ' + esc(r.item.title) + '</div>' +
-                  '<input type="text" data-imp-in="' + idx + '" value="' + esc(r.proposedTitle) + '" placeholder="Leave blank to keep current, or type/scan a better title…" style="margin-top:4px;min-height:36px;font-size:13.5px">' +
+                  '<div class="small" style="opacity:.82">Before: ' + cm.icon + ' ' + esc(r.item.title) + '</div>' +
+                  '<div style="margin-top:3px">' + confTag + srcPill + '</div>' +
+                  '<input type="text" data-imp-in="' + rIdx + '" value="' + esc(r.proposedTitle) + '" placeholder="After: leave blank to keep current title, or type/scan…" style="margin-top:4px;min-height:36px;font-size:13.5px">' +
                   '<div class="small" style="margin-top:3px" data-imp-note="' + esc(r.id) + '">' + esc(r.scanNote || r.reason) + '</div>' +
                 '</span>' +
               '</label>' +
+              (r.hasCaptionNoise
+                ? '<label class="chk" style="margin:2px 0 0 34px;min-height:26px;font-size:12px"><input type="checkbox" data-imp-cap="' + rIdx + '"' + (r.cleanCaptionOnly ? ' checked' : '') + '> Clean WhatsApp boilerplate in caption (keeps title untouched if blank)</label>'
+                : '') +
               (r.canScanMedia
                 ? '<div class="row" style="margin:4px 0 0 34px;justify-content:flex-start;gap:6px">' +
-                    '<button type="button" class="btn xs" data-imp-scan="' + idx + '"' + (r.scanning || busyBatch ? ' disabled' : '') + '>' +
+                    '<button type="button" class="btn xs" data-imp-scan="' + rIdx + '"' + (r.scanning || busyBatch ? ' disabled' : '') + '>' +
                       (r.scanning ? 'Scanning…' : (r.scanned ? '🔍 Re-scan on device' : ('🔍 Scan on device (' + (r.mediaLocation === 'archive' ? 'single ZIP entry' : 'Drive file') + ')'))) +
                     '</button>' +
                   '</div>'
                 : '') +
             '</div>';
-          }).join('') +
-          (rows.length > limit ? '<div class="row" style="justify-content:center;margin:6px 0"><button type="button" class="btn xs" id="impMoreBtn">Show more (' + (rows.length - limit) + ' remaining)</button></div>' : '') +
+          }).join('') : '<div class="small" style="padding:8px 0">No items in this filter.</div>') +
+          (vis.length > limit ? '<div class="row" style="justify-content:center;margin:6px 0"><button type="button" class="btn xs" id="impMoreBtn">Show more (' + (vis.length - limit) + ' remaining)</button></div>' : '') +
         '</div>' +
         '<div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
           '<button class="btn s" value="cancel" formnovalidate>Close</button>' +
           '<button type="button" class="btn s p" id="impApplyBtn"' + (readyCount === 0 || busyBatch ? ' disabled' : '') + '>✓ Apply ' + readyCount + ' approved</button>' +
         '</div>';
 
+      var bBox = f.querySelector('#impBucketChips');
+      if (bBox) {
+        bBox.onclick = function (e) {
+          var b = e.target.closest('[data-imp-bucket]');
+          if (!b) return;
+          activeBucket = b.dataset.impBucket;
+          limit = 15;
+          renderImproveModal();
+        };
+      }
+      var selVisBtn = f.querySelector('#impSelVis');
+      if (selVisBtn) selVisBtn.onclick = function () {
+        vis.forEach(function (r) { if (rowHasActionableChange(r)) r.approved = true; });
+        renderImproveModal();
+      };
+      var deselVisBtn = f.querySelector('#impDeselVis');
+      if (deselVisBtn) deselVisBtn.onclick = function () {
+        vis.forEach(function (r) { r.approved = false; });
+        renderImproveModal();
+      };
+      var clrAllBtn = f.querySelector('#impClrAll');
+      if (clrAllBtn) clrAllBtn.onclick = function () {
+        rows.forEach(function (r) { r.approved = false; });
+        renderImproveModal();
+      };
       var ytBtn = f.querySelector('#impYtBtn');
       if (ytBtn) ytBtn.onclick = fetchYoutubeTitlesForRows;
       var scanTopBtn = f.querySelector('#impScanTopBtn');
       if (scanTopBtn) {
         scanTopBtn.onclick = async function () {
-          var targets = rows.filter(function (r) { return r.canScanMedia && !r.scanned; }).slice(0, 3);
+          var targets = vis.filter(function (r) { return !r.isManual && r.canScanMedia && !r.scanned; }).slice(0, 3);
           busyBatch = true;
           renderImproveModal();
           for (var i = 0; i < targets.length; i++) {
@@ -1930,24 +2503,30 @@
       f.querySelectorAll('[data-imp-chk]').forEach(function (chk) {
         chk.onchange = function () {
           var idx = parseInt(chk.dataset.impChk, 10);
-          if (rows[idx]) rows[idx].approved = chk.checked;
-          var cnt = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
-          var ab = f.querySelector('#impApplyBtn');
-          if (ab) { ab.disabled = cnt === 0 || busyBatch; ab.textContent = '✓ Apply ' + cnt + ' approved'; }
+          if (rows[idx] && !rows[idx].isManual) rows[idx].approved = chk.checked;
+          updateApplyBtn();
+        };
+      });
+      f.querySelectorAll('[data-imp-cap]').forEach(function (chk) {
+        chk.onchange = function () {
+          var idx = parseInt(chk.dataset.impCap, 10);
+          if (rows[idx]) rows[idx].cleanCaptionOnly = chk.checked;
+          updateApplyBtn();
         };
       });
       f.querySelectorAll('[data-imp-in]').forEach(function (inp) {
         inp.oninput = function () {
           var idx = parseInt(inp.dataset.impIn, 10);
-          if (!rows[idx]) return;
+          if (!rows[idx] || rows[idx].isManual) return;
           rows[idx].proposedTitle = inp.value;
-          rows[idx].source = 'manual';
-          if (inp.value.trim()) rows[idx].approved = true;
+          rows[idx].source = inp.value.trim() ? 'manual' : '';
+          if (inp.value.trim()) {
+            rows[idx].confidence = 'high';
+            rows[idx].approved = true;
+          }
           var chk = f.querySelector('[data-imp-chk="' + idx + '"]');
           if (chk && inp.value.trim()) chk.checked = true;
-          var cnt = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
-          var ab = f.querySelector('#impApplyBtn');
-          if (ab) { ab.disabled = cnt === 0 || busyBatch; ab.textContent = '✓ Apply ' + cnt + ' approved'; }
+          updateApplyBtn();
         };
       });
       f.querySelectorAll('[data-imp-scan]').forEach(function (btn) {
@@ -1960,17 +2539,29 @@
       f.querySelector('#impApplyBtn').onclick = async function () {
         var toUpdate = [];
         rows.forEach(function (r) {
-          if (!r.approved) return;
+          if (!r.approved || r.isManual) return;
           var nextTitle = BL.sanitizeText(r.proposedTitle, 220);
-          var excerptChanged = r.hasNoise && r.cleanExcerpt !== (r.item.excerpt || '');
-          if (!nextTitle && !excerptChanged) return;
+          var titleChanged = !!(nextTitle && nextTitle !== r.item.title);
+          var excerptChanged = !!(r.hasCaptionNoise && r.cleanCaptionOnly && r.cleanExcerpt !== (r.item.excerpt || ''));
+          if (!titleChanged && !excerptChanged) return;
 
           var meta = BL.parseItemMeta(r.item);
           if (r.fileName && !meta.attachmentName) meta.attachmentName = r.fileName;
-          if (r.source === 'manual') meta.titleManuallyEdited = true;
-          if (r.source) meta.namingSource = r.source;
-          if (r.ocrExcerpt) {
-            meta.ocr = { text: r.ocrExcerpt.slice(0, 800), confidence: r.ocrConfidence || 0, keywords: (r.keywords || []).slice(0, 8) };
+          // Cleanup-only operations NEVER mark an existing title as algorithmically generated!
+          if (titleChanged) {
+            if (r.source === 'manual') meta.titleManuallyEdited = true;
+            if (r.source) meta.namingSource = r.source;
+          }
+          // Store OCR strictly in meta.ocr — NEVER inject raw OCR into item.excerpt!
+          if (r.ocrCleanText) {
+            meta.ocr = {
+              cleanText: r.ocrCleanText.slice(0, 900),
+              rawText: (r.ocrRawText || r.ocrCleanText).slice(0, 1200),
+              confidence: r.ocrConfidence || 0,
+              keywords: (r.keywords || []).slice(0, 8),
+              isPurportQuote: !!r.isPurportQuote,
+              scannedAt: Date.now()
+            };
           }
           var refSet = {}, mergedRefs = [];
           (r.item.scriptureRefs || []).concat(r.scriptureRefs || []).forEach(function (rf) {
@@ -1983,8 +2574,8 @@
           });
 
           toUpdate.push(Object.assign({}, r.item, {
-            title: nextTitle || r.item.title,
-            excerpt: excerptChanged ? r.cleanExcerpt : (r.item.excerpt || (r.ocrExcerpt ? r.ocrExcerpt.slice(0, 500) : '')),
+            title: titleChanged ? nextTitle : r.item.title,
+            excerpt: excerptChanged ? r.cleanExcerpt : (r.item.excerpt || ''),
             scriptureRefs: mergedRefs,
             tags: mergedTags,
             metaJson: JSON.stringify(meta)
@@ -1999,8 +2590,9 @@
           await A.saveLibraryBatch(toUpdate);
           d.close();
           render();
-          A.toast('Improved ' + toUpdate.length + ' library title' + (toUpdate.length === 1 ? '' : 's') + ' 🙏');
+          A.toast('Updated ' + toUpdate.length + ' library item' + (toUpdate.length === 1 ? '' : 's') + ' 🙏');
         } catch (err) {
+          recordDiagError('improve_apply', err);
           ab.disabled = false;
           ab.textContent = 'Retry save';
           A.toast((err && err.message) || 'Could not save improvements right now');
@@ -2066,7 +2658,7 @@
   }
 
   async function openEditDialog(itemId) {
-    var BL = getBL();
+    var BL = getBL(), DC = getDC(), RN = getRN();
     var it = findItem(itemId);
     if (!it) return;
     if (it.legacyId) {
@@ -2089,7 +2681,22 @@
     var sm = BL.displayStorageStatus(it);
     var curMeta = BL.parseItemMeta(it);
     var origName = curMeta.attachmentName || (curMeta.drive && curMeta.drive.name) || '';
-    A.dialog(
+    var curOcrText = (curMeta.ocr && (curMeta.ocr.cleanText || curMeta.ocr.text || '')) || '';
+    var curOcrConf = (curMeta.ocr && curMeta.ocr.confidence) ? Math.round(curMeta.ocr.confidence) : 0;
+    var hasDrive = !!(curMeta.drive && curMeta.drive.fileId);
+    var hasArchive = !!(curMeta.archive && curMeta.archive.fileId && curMeta.archive.entryPath);
+    var canRescan = !!(RN && DC && (it.category === 'image' || it.category === 'pdf') && (hasDrive || hasArchive));
+    var ocrState = {
+      rawText: (curMeta.ocr && curMeta.ocr.rawText) || curOcrText,
+      confidence: curOcrConf,
+      keywords: (curMeta.ocr && curMeta.ocr.keywords) || [],
+      isPurportQuote: !!(curMeta.ocr && curMeta.ocr.isPurportQuote),
+      extraRefs: []
+    };
+
+    var d = $('dlg'), f = $('dlgForm');
+    if (d.open) { try { d.close(); } catch (e) {} }
+    f.innerHTML =
       '<b style="overflow-wrap:anywhere">Edit · ' + esc(it.title.slice(0, 80)) + '</b>' +
       '<div class="small" style="margin:4px 0 8px">Storage: <b>' + esc(sm.label) + '</b>' + (origName ? (' · File: ' + esc(origName)) : '') + '</div>' +
       '<label class="f"><span>Title</span><input type="text" id="elTitle" value="' + esc(it.title) + '"></label>' +
@@ -2109,37 +2716,144 @@
         }).join('') +
       '</select></label>' +
       '<label class="f"><span>Link (optional)</span><input type="url" id="elUrl" value="' + esc(it.url || '') + '" placeholder="https://…"></label>' +
-      '<label class="f"><span>Personal reflection / study note</span><textarea id="elNotes" style="min-height:80px;font-family:var(--sans)">' + esc(it.notes || '') + '</textarea></label>' +
-      '<label class="chk"><input type="checkbox" id="elDel"> Remove this library entry (never deletes Drive files)</label>',
-      async function (f) {
-        if (f.querySelector('#elDel').checked) {
-          await A.deleteLibraryItem(it.id);
-          render();
-          A.toast('Removed from library (Drive files untouched)');
-          return;
+      '<label class="f"><span>Caption / Excerpt (resource text)</span><textarea id="elExcerpt" style="min-height:76px;font-family:var(--sans)" placeholder="Original WhatsApp caption, quote, or excerpt…">' + esc(it.excerpt || '') + '</textarea></label>' +
+      '<div class="row" style="margin:2px 0 8px;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
+        '<button type="button" class="btn xs" id="elStripNoiseBtn">🧹 Clean WhatsApp boilerplate</button>' +
+      '</div>' +
+      '<label class="f"><span>Personal reflection / study note (always separate)</span><textarea id="elNotes" style="min-height:72px;font-family:var(--sans)" placeholder="Your own reflection or study notes…">' + esc(it.notes || '') + '</textarea></label>' +
+      '<details style="margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:10px"' + (curOcrText ? '' : '') + '>' +
+        '<summary class="small" style="cursor:pointer;color:var(--mute)">🔍 Recognized text (on-device OCR' + (curOcrConf ? (' · ' + curOcrConf + '%') : '') + ' · separate from caption)</summary>' +
+        '<textarea id="elOcrText" style="min-height:68px;margin-top:6px;font-family:var(--sans)" placeholder="No on-device OCR text stored.">' + esc(curOcrText) + '</textarea>' +
+        '<div class="small" id="elOcrStatus" style="margin-top:4px"></div>' +
+        '<div class="row" style="margin:6px 0 0;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
+          '<button type="button" class="btn xs" id="elClearOcrBtn">Clear OCR text</button>' +
+          (canRescan ? '<button type="button" class="btn xs" id="elRescanBtn">🔍 Re-scan on device (keeps title)</button>' : '') +
+        '</div>' +
+      '</details>' +
+      '<label class="chk"><input type="checkbox" id="elDel"> Remove this library entry (never deletes Drive files)</label>' +
+      '<div class="row" style="margin-top:14px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn p" value="ok">Save</button></div>';
+
+    var stripBtn = f.querySelector('#elStripNoiseBtn');
+    if (stripBtn) {
+      stripBtn.onclick = function () {
+        var ex = f.querySelector('#elExcerpt');
+        if (!ex || !BL.stripWhatsAppShareNoise) return;
+        var before = ex.value;
+        var after = BL.stripWhatsAppShareNoise(before, getSelfNames());
+        ex.value = after;
+        A.toast(after !== before ? 'Cleaned WhatsApp boilerplate ✓' : 'No WhatsApp boilerplate found');
+      };
+    }
+    var clrOcrBtn = f.querySelector('#elClearOcrBtn');
+    if (clrOcrBtn) {
+      clrOcrBtn.onclick = function () {
+        var ot = f.querySelector('#elOcrText');
+        if (ot) ot.value = '';
+        ocrState.rawText = '';
+        ocrState.confidence = 0;
+        A.toast('OCR text cleared (tap Save to keep)');
+      };
+    }
+    var rescanBtn = f.querySelector('#elRescanBtn');
+    if (rescanBtn) {
+      rescanBtn.onclick = async function () {
+        var stEl = f.querySelector('#elOcrStatus');
+        rescanBtn.disabled = true;
+        rescanBtn.textContent = 'Scanning…';
+        try {
+          var blobRes = hasDrive
+            ? await DC.fetchStandaloneBlob(curMeta.drive.fileId)
+            : await DC.extractEntryFromDriveArchive(curMeta.archive.fileId, curMeta.archive);
+          if (!blobRes || !blobRes.blob) throw new Error('Could not retrieve file for local scan');
+          var res = await RN.analyzeResource({
+            blob: blobRes.blob,
+            fileName: origName,
+            mimeType: blobRes.mimeType || (blobRes.meta && blobRes.meta.mimeType) || curMeta.mimeType || '',
+            category: it.category,
+            currentTitle: f.querySelector('#elTitle').value,
+            titleManuallyEdited: true, // Strictly preserve approved title on manual re-scan!
+            selfNames: getSelfNames(),
+            allowOcr: true,
+            forceOcr: true,
+            onProgress: function (msg) { if (stEl) stEl.textContent = msg; }
+          });
+          var ot = f.querySelector('#elOcrText');
+          if (res.ocrCleanText || res.ocrExcerpt) {
+            if (ot) ot.value = res.ocrCleanText || res.ocrExcerpt;
+            ocrState.rawText = res.ocrRawText || res.ocrCleanText || res.ocrExcerpt;
+            ocrState.confidence = res.ocrConfidence || 0;
+            ocrState.keywords = res.keywords || [];
+            ocrState.isPurportQuote = !!res.isPurportQuote;
+            ocrState.extraRefs = res.scriptureRefs || [];
+            if (stEl) stEl.textContent = '✓ Re-scanned on device (' + Math.round(ocrState.confidence) + '%) — title preserved. Tap Save.';
+          } else if (stEl) {
+            stEl.textContent = res.ocrOffline ? 'Offline — connect once to load OCR.' : 'No readable text found.';
+          }
+        } catch (err) {
+          recordDiagError('edit_rescan', err);
+          if (stEl) stEl.textContent = (err && err.message) || 'Could not re-scan right now.';
+        } finally {
+          rescanBtn.disabled = false;
+          rescanBtn.textContent = '🔍 Re-scan on device (keeps title)';
         }
-        var newSrc = f.querySelector('#elSrc').value;
-        var newTitle = BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title;
-        var nextMeta = Object.assign({}, curMeta);
-        if (newTitle !== it.title) {
-          nextMeta.titleManuallyEdited = true;
-          nextMeta.namingSource = 'manual';
-        }
-        var upd = Object.assign({}, it, {
-          title: newTitle,
-          category: f.querySelector('#elCat').value,
-          sourceType: newSrc,
-          sourceLabel: BL.SOURCE_LABELS[newSrc] || it.sourceLabel,
-          status: f.querySelector('#elStatus').value,
-          url: BL.safeHref(f.querySelector('#elUrl').value),
-          notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500),
-          metaJson: JSON.stringify(nextMeta)
-        });
-        await A.saveLibraryItem(upd);
+      };
+    }
+
+    d.onclose = async function () {
+      if (d.returnValue !== 'ok') return;
+      if (f.querySelector('#elDel').checked) {
+        await A.deleteLibraryItem(it.id);
         render();
-        A.toast('Updated 🙏');
+        A.toast('Removed from library (Drive files untouched)');
+        return;
       }
-    );
+      var newSrc = f.querySelector('#elSrc').value;
+      var newTitle = BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title;
+      var newExcerpt = BL.sanitizeText(f.querySelector('#elExcerpt').value, 2500);
+      var newOcrClean = BL.sanitizeText(f.querySelector('#elOcrText').value, 900);
+      var nextMeta = Object.assign({}, curMeta);
+      if (newTitle !== it.title) {
+        nextMeta.titleManuallyEdited = true;
+        nextMeta.namingSource = 'manual';
+      }
+      if (newOcrClean) {
+        nextMeta.ocr = {
+          cleanText: newOcrClean,
+          rawText: (ocrState.rawText || newOcrClean).slice(0, 1200),
+          confidence: ocrState.confidence || 0,
+          keywords: (ocrState.keywords || []).slice(0, 8),
+          isPurportQuote: !!ocrState.isPurportQuote,
+          scannedAt: (curMeta.ocr && curMeta.ocr.scannedAt) || Date.now()
+        };
+      } else {
+        delete nextMeta.ocr;
+      }
+      var refSet = {}, mergedRefs = [];
+      (it.scriptureRefs || [])
+        .concat(BL.extractScriptureRefs(newTitle + ' ' + newExcerpt + ' ' + newOcrClean))
+        .concat(ocrState.extraRefs || [])
+        .forEach(function (rf) {
+          if (rf && !refSet[rf] && mergedRefs.length < 16) { refSet[rf] = true; mergedRefs.push(rf); }
+        });
+
+      var upd = Object.assign({}, it, {
+        title: newTitle,
+        category: f.querySelector('#elCat').value,
+        sourceType: newSrc,
+        sourceLabel: BL.SOURCE_LABELS[newSrc] || it.sourceLabel,
+        status: f.querySelector('#elStatus').value,
+        url: BL.safeHref(f.querySelector('#elUrl').value),
+        excerpt: newExcerpt,
+        scriptureRefs: mergedRefs,
+        notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500),
+        metaJson: JSON.stringify(nextMeta)
+      });
+      await A.saveLibraryItem(upd);
+      render();
+      A.toast('Updated 🙏');
+    };
+    d.returnValue = '';
+    d.showModal();
   }
 
   async function toggleFavorite(itemId) {
@@ -2232,8 +2946,7 @@
   }
 
   function checkShareTargetOnLoad() {
-    return listPendingShares().then(function (list) {
-      ui.pendingShares = list || [];
+    return reconcilePendingShares(allLibraryItems()).then(function () {
       var params = new URLSearchParams(root.location.search || '');
       var shId = params.get('share');
       if (shId) {
@@ -2262,6 +2975,11 @@
     clearGuestLibrary: clearGuestLibrary,
     filterByBook: filterByBook,
     checkShareTargetOnLoad: checkShareTargetOnLoad,
+    reconcilePendingShares: reconcilePendingShares,
+    openRepairPendingSharesModal: openRepairPendingSharesModal,
+    setLastSyncAt: setLastSyncAt,
+    getDiagState: getDiagState,
+    getDiagnosticsReport: getDiagnosticsReport,
     getSavedArchiveFolder: getSavedArchiveFolder,
     chooseArchiveFolder: chooseArchiveFolder,
     resetArchiveFolder: resetArchiveFolder,

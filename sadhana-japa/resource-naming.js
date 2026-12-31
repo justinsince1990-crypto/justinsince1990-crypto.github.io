@@ -345,15 +345,127 @@
     return null;
   }
 
-  /* ---------- 2. Image Preprocessing & Lazy-Loaded On-Device OCR (Tesseract.js WASM) ---------- */
-  function preprocessImageToCanvas(blobOrCanvas, maxDim) {
+  /* ---------- 2. Bounded-Memory Local Cryptographic Hashing (MD5, CRC-32, SHA-256) ---------- */
+  async function computeBlobHashes(blob, maxBytes) {
+    var limit = maxBytes || (25 * 1024 * 1024);
+    var BL = root.BL;
+    if (!blob || !blob.size || blob.size > limit || typeof blob.arrayBuffer !== 'function') {
+      return { md5: '', crc32: null, sha256: '', skippedTooLarge: !!(blob && blob.size > limit) };
+    }
+    try {
+      var buf = await blob.arrayBuffer();
+      var u8 = new Uint8Array(buf);
+      var md5 = (BL && BL.md5Hex) ? BL.md5Hex(u8) : '';
+      var crc32 = (BL && BL.crc32Unsigned) ? BL.crc32Unsigned(u8) : null;
+      var sha256 = '';
+      if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
+        try {
+          var dig = await crypto.subtle.digest('SHA-256', buf);
+          var dArr = new Uint8Array(dig);
+          for (var i = 0; i < dArr.length; i++) sha256 += dArr[i].toString(16).padStart(2, '0');
+        } catch (e) {}
+      }
+      return { md5: md5, crc32: crc32, sha256: sha256, skippedTooLarge: false };
+    } catch (e) {
+      return { md5: '', crc32: null, sha256: '', skippedTooLarge: false };
+    }
+  }
+
+  /* ---------- 3. Image Preprocessing (EXIF Orientation, Letterbox Crop & Contrast) + Lazy On-Device OCR ---------- */
+  function isUniformScanRow(data, width, y) {
+    var off = y * width * 4;
+    var step = Math.max(1, Math.floor(width / 32));
+    var minL = 255, maxL = 0;
+    for (var x = 0; x < width; x += step) {
+      var i = off + x * 4;
+      var l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (l < minL) minL = l;
+      if (l > maxL) maxL = l;
+    }
+    return (maxL - minL) < 10 && (maxL < 28 || minL > 235);
+  }
+
+  function trimLetterboxAndEnhance(sourceCanvas) {
+    var cw = sourceCanvas.width, ch = sourceCanvas.height;
+    var ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx || cw < 40 || ch < 60) return sourceCanvas;
+    try {
+      var imgData = ctx.getImageData(0, 0, cw, ch);
+      var d = imgData.data;
+
+      // Trim up to 16% uniform solid black/white top/bottom screenshot bars without clipping text
+      var maxTrim = Math.floor(ch * 0.16);
+      var topCrop = 0, botCrop = 0;
+      while (topCrop < maxTrim && isUniformScanRow(d, cw, topCrop)) topCrop++;
+      while (botCrop < maxTrim && isUniformScanRow(d, cw, ch - 1 - botCrop)) botCrop++;
+      if (topCrop < 12) topCrop = 0;
+      if (botCrop < 12) botCrop = 0;
+
+      // Mild grayscale + contrast enhancement to make quote cards crisp for Tesseract
+      for (var i = 0; i < d.length; i += 4) {
+        var lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        var adj = Math.max(0, Math.min(255, (lum - 128) * 1.22 + 128));
+        d[i] = d[i + 1] = d[i + 2] = adj;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      if (topCrop > 0 || botCrop > 0) {
+        var newH = ch - topCrop - botCrop;
+        if (newH >= 48) {
+          var cropped = document.createElement('canvas');
+          cropped.width = cw;
+          cropped.height = newH;
+          var cctx = cropped.getContext('2d', { willReadFrequently: true });
+          cctx.drawImage(sourceCanvas, 0, topCrop, cw, newH, 0, 0, cw, newH);
+          sourceCanvas.width = 0;
+          sourceCanvas.height = 0;
+          return cropped;
+        }
+      }
+    } catch (e) {}
+    return sourceCanvas;
+  }
+
+  async function preprocessImageToCanvas(blobOrCanvas, maxDim) {
     if (typeof HTMLCanvasElement !== 'undefined' && blobOrCanvas instanceof HTMLCanvasElement) {
-      return Promise.resolve({ canvas: blobOrCanvas, cleanup: function () {} });
+      return { canvas: blobOrCanvas, width: blobOrCanvas.width, height: blobOrCanvas.height, cleanup: function () {} };
     }
     if (typeof document === 'undefined' || typeof URL === 'undefined') {
-      return Promise.resolve({ canvas: blobOrCanvas, cleanup: function () {} });
+      return { canvas: blobOrCanvas, width: 0, height: 0, cleanup: function () {} };
     }
-    var limit = maxDim || 1600;
+    var limit = maxDim || 1800;
+
+    // Prefer createImageBitmap (auto-applies EXIF orientation on Android/iOS photos!)
+    if (typeof createImageBitmap === 'function' && blobOrCanvas instanceof Blob) {
+      try {
+        var bmp = await createImageBitmap(blobOrCanvas);
+        try {
+          var bw = bmp.width || 1, bh = bmp.height || 1;
+          var bScale = Math.min(1, limit / Math.max(bw, bh));
+          var cw0 = Math.max(1, Math.round(bw * bScale));
+          var ch0 = Math.max(1, Math.round(bh * bScale));
+          var c0 = document.createElement('canvas');
+          c0.width = cw0;
+          c0.height = ch0;
+          var ctx0 = c0.getContext('2d', { willReadFrequently: true });
+          ctx0.fillStyle = '#ffffff';
+          ctx0.fillRect(0, 0, cw0, ch0);
+          ctx0.drawImage(bmp, 0, 0, cw0, ch0);
+          var finalC0 = trimLetterboxAndEnhance(c0);
+          return {
+            canvas: finalC0,
+            width: finalC0.width,
+            height: finalC0.height,
+            cleanup: function () { finalC0.width = 0; finalC0.height = 0; }
+          };
+        } finally {
+          try { bmp.close(); } catch (e) {}
+        }
+      } catch (e) {
+        // Fallback to HTMLImageElement below
+      }
+    }
+
     return new Promise(function (resolve, reject) {
       var objUrl = URL.createObjectURL(blobOrCanvas);
       var img = new Image();
@@ -371,21 +483,13 @@
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, cw, ch);
           ctx.drawImage(img, 0, 0, cw, ch);
-          // Mild grayscale contrast enhancement helps Tesseract read devotional quote graphics cleanly
-          try {
-            var imgData = ctx.getImageData(0, 0, cw, ch);
-            var d = imgData.data;
-            for (var i = 0; i < d.length; i += 4) {
-              var lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-              var adj = Math.max(0, Math.min(255, (lum - 128) * 1.18 + 128));
-              d[i] = d[i + 1] = d[i + 2] = adj;
-            }
-            ctx.putImageData(imgData, 0, 0);
-          } catch (e) {}
+          var finalCanvas = trimLetterboxAndEnhance(canvas);
           URL.revokeObjectURL(objUrl);
           resolve({
-            canvas: canvas,
-            cleanup: function () { canvas.width = 0; canvas.height = 0; }
+            canvas: finalCanvas,
+            width: finalCanvas.width,
+            height: finalCanvas.height,
+            cleanup: function () { finalCanvas.width = 0; finalCanvas.height = 0; }
           });
         } catch (err) {
           URL.revokeObjectURL(objUrl);
@@ -400,6 +504,27 @@
     });
   }
 
+  function extractTesseractLayout(resData, width, height) {
+    if (!resData) return null;
+    var rawLines = Array.isArray(resData.lines) ? resData.lines : [];
+    var lines = [];
+    for (var i = 0; i < rawLines.length; i++) {
+      var ln = rawLines[i];
+      if (!ln || !ln.text || !String(ln.text).trim()) continue;
+      var bb = ln.bbox || {};
+      var y0 = typeof bb.y0 === 'number' ? bb.y0 : 0;
+      var y1 = typeof bb.y1 === 'number' ? bb.y1 : y0;
+      lines.push({
+        text: String(ln.text).trim(),
+        confidence: typeof ln.confidence === 'number' ? ln.confidence : (typeof resData.confidence === 'number' ? resData.confidence : 0),
+        y0: y0,
+        y1: y1,
+        height: Math.max(0, y1 - y0)
+      });
+    }
+    return lines.length ? { lines: lines, imageWidth: width || 0, imageHeight: height || 0 } : null;
+  }
+
   async function runOnDeviceOcr(blobOrCanvas, opts) {
     var o = opts || {};
     var onProgress = typeof o.onProgress === 'function' ? o.onProgress : function () {};
@@ -407,17 +532,17 @@
 
     if (typeof root.Tesseract === 'undefined') {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return { ok: false, offline: true, usable: false, text: '', confidence: 0, reason: 'Offline — connect once to load on-device OCR' };
+        return { ok: false, offline: true, usable: false, text: '', rawText: '', confidence: 0, layout: null, reason: 'Offline — connect once to load on-device OCR' };
       }
       onProgress('Loading on-device OCR engine…');
       await loadScriptOnce(TESSERACT_CDN);
     }
     if (!root.Tesseract || typeof root.Tesseract.createWorker !== 'function') {
-      return { ok: false, usable: false, text: '', confidence: 0, reason: 'On-device OCR unavailable' };
+      return { ok: false, usable: false, text: '', rawText: '', confidence: 0, layout: null, reason: 'On-device OCR unavailable' };
     }
 
     onProgress('Preparing image locally…');
-    var prep = await preprocessImageToCanvas(blobOrCanvas, 1600);
+    var prep = await preprocessImageToCanvas(blobOrCanvas, 1800);
     var worker = null;
     try {
       onProgress('Reading text on device (private, nothing uploaded)…');
@@ -431,8 +556,11 @@
       var res = await worker.recognize(prep.canvas);
       var rawText = (res && res.data && res.data.text) || '';
       var conf = (res && res.data && typeof res.data.confidence === 'number') ? res.data.confidence : 0;
-      var cleaned = BL && BL.cleanOcrText ? BL.cleanOcrText(rawText, conf) : { usable: !!rawText.trim(), text: rawText.trim(), confidence: conf, headline: '', scriptureRefs: [], keywords: [] };
-      return Object.assign({ ok: true, rawText: rawText }, cleaned);
+      var layout = extractTesseractLayout(res && res.data, prep.width, prep.height);
+      var cleaned = BL && BL.cleanOcrText
+        ? BL.cleanOcrText(rawText, conf, layout)
+        : { usable: !!rawText.trim(), text: rawText.trim(), rawText: rawText.trim(), confidence: conf, headline: '', scriptureRefs: [], keywords: [], isPurportQuote: false };
+      return Object.assign({ ok: true, rawText: rawText, layout: layout }, cleaned);
     } finally {
       if (prep && prep.cleanup) { try { prep.cleanup(); } catch (e) {} }
       if (worker && typeof worker.terminate === 'function') {
@@ -441,7 +569,7 @@
     }
   }
 
-  /* ---------- 3. Lazy-Loaded PDF Text Extraction & Scanned-PDF First-Page OCR ---------- */
+  /* ---------- 4. Lazy-Loaded PDF Text Extraction & Scanned-PDF First-Page OCR ---------- */
   async function inspectPdfBlob(blob, opts) {
     var o = opts || {};
     var onProgress = typeof o.onProgress === 'function' ? o.onProgress : function () {};
@@ -474,7 +602,6 @@
       var loadingTask = root.pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false });
       pdfDoc = await loadingTask.promise;
 
-      // PDF info dictionary via PDF.js (handles compressed object streams too)
       try {
         var metaRes = await pdfDoc.getMetadata();
         var info = metaRes && metaRes.info;
@@ -484,7 +611,6 @@
         }
       } catch (e) {}
 
-      // Extract selectable text from first 2 pages only (bounded memory & fast)
       var pagesToRead = Math.min(2, pdfDoc.numPages || 1);
       var textParts = [];
       for (var p = 1; p <= pagesToRead; p++) {
@@ -495,12 +621,11 @@
       }
       result.extractedText = textParts.join('\n').slice(0, 3000);
 
-      // If scanned PDF (< 30 selectable chars on pages 1-2) and OCR is allowed -> render page 1 to canvas & OCR locally!
       if (result.extractedText.length < 30 && o.allowOcr !== false) {
         onProgress('Scanned PDF detected — rendering page 1 for on-device OCR…');
         var page1 = await pdfDoc.getPage(1);
         var vp1 = page1.getViewport({ scale: 1 });
-        var scale = Math.min(1.8, 1500 / Math.max(vp1.width || 1, vp1.height || 1));
+        var scale = Math.min(1.8, 1600 / Math.max(vp1.width || 1, vp1.height || 1));
         var vp = page1.getViewport({ scale: scale });
         var canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(vp.width));
@@ -526,7 +651,7 @@
     return result;
   }
 
-  /* ---------- 4. Public Webpage Title Helper (Offline Known URLs + Free Public YouTube oEmbed) ---------- */
+  /* ---------- 5. Public Webpage Title Helper (Offline Known URLs + Free Public YouTube oEmbed) ---------- */
   async function fetchPublicWebpageTitle(url, opts) {
     var o = opts || {};
     var BL = root.BL;
@@ -538,7 +663,6 @@
 
     if (o.allowNetwork === false || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
 
-    // Only public YouTube video links use free no-key CORS-enabled oEmbed — private text/media NEVER leaves device
     if (/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)/i.test(safe)) {
       var fetchFn = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
       if (!fetchFn) return null;
@@ -565,7 +689,7 @@
     return null;
   }
 
-  /* ---------- 5. Unified On-Device Resource Naming Analyzer ---------- */
+  /* ---------- 6. Unified On-Device Resource Naming Analyzer ---------- */
   async function analyzeResource(opts) {
     var o = opts || {};
     var BL = root.BL;
@@ -579,7 +703,9 @@
 
     var mediaMeta = null;
     var ocrText = null;
+    var ocrRawText = '';
     var ocrConfidence = null;
+    var ocrLayout = null;
     var webMeta = null;
 
     // 1. Embedded media metadata (pure JS, bounded header read, instant)
@@ -596,10 +722,13 @@
         }
         if (pdfRes.extractedText && pdfRes.extractedText.length >= 30) {
           ocrText = pdfRes.extractedText;
+          ocrRawText = pdfRes.extractedText;
           ocrConfidence = 95;
         } else if (pdfRes.ocrResult && pdfRes.ocrResult.usable) {
           ocrText = pdfRes.ocrResult.text;
+          ocrRawText = pdfRes.ocrResult.rawText || pdfRes.ocrResult.text;
           ocrConfidence = pdfRes.ocrResult.confidence;
+          ocrLayout = pdfRes.ocrResult.layout || null;
         }
       } else {
         onProgress('Checking embedded file metadata…');
@@ -628,6 +757,7 @@
       scriptureRefs: o.scriptureRefs || [],
       ocrText: ocrText,
       ocrConfidence: ocrConfidence,
+      ocrLayout: ocrLayout,
       selfNames: o.selfNames || []
     });
 
@@ -639,7 +769,9 @@
       var ocrRes = await runOnDeviceOcr(blob, { onProgress: onProgress });
       if (ocrRes && ocrRes.usable) {
         ocrText = ocrRes.text;
+        ocrRawText = ocrRes.rawText || ocrRes.text;
         ocrConfidence = ocrRes.confidence;
+        ocrLayout = ocrRes.layout || null;
       } else if (ocrRes && ocrRes.offline) {
         return Object.assign({}, prelim, { ocrOffline: true, ocrReason: ocrRes.reason });
       }
@@ -660,12 +792,15 @@
       scriptureRefs: o.scriptureRefs || [],
       ocrText: ocrText,
       ocrConfidence: ocrConfidence,
+      ocrLayout: ocrLayout,
       selfNames: o.selfNames || []
     });
 
     return Object.assign({}, finalProposal, {
       mediaMeta: mediaMeta,
-      ocrConfidence: ocrConfidence || 0
+      ocrConfidence: ocrConfidence || 0,
+      ocrCleanText: finalProposal.ocrExcerpt || '',
+      ocrRawText: ocrRawText || finalProposal.ocrRawText || ''
     });
   }
 
@@ -676,6 +811,7 @@
     parsePngTextChunks: parsePngTextChunks,
     parsePdfInfoFast: parsePdfInfoFast,
     extractEmbeddedMetadata: extractEmbeddedMetadata,
+    computeBlobHashes: computeBlobHashes,
     runOnDeviceOcr: runOnDeviceOcr,
     inspectPdfBlob: inspectPdfBlob,
     fetchPublicWebpageTitle: fetchPublicWebpageTitle,

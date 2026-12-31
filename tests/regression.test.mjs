@@ -994,7 +994,7 @@ test('Share Target Finalization: Drive upload -> persist verifiedDriveMeta -> Fi
   // Verify verifiedDriveMeta + draft survived into persistent pendingStore (simulated app restart!)
   const afterRestart = pendingStore.get('share_img_1');
   assert.ok(afterRestart.verifiedDriveMeta && afterRestart.verifiedDriveMeta.fileId === 'drv_verified_file_109329');
-  assert.equal(afterRestart.stage, 'commit_failed');
+  assert.equal(afterRestart.stage, 'uploaded_uncommitted');
   assert.equal(afterRestart.draft.title, 'Sunday Gita Darshan');
   assert.equal(afterRestart.draft.sourceType, 'whatsapp_gita_group');
 
@@ -1492,8 +1492,441 @@ test('Improve Library Titles (Non-Destructive): detects generic/noisy items, ski
 
   const swSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/sw.js'), 'utf8');
   assert.ok(swSrc.includes('./resource-naming.js'), 'sw.js must precache resource-naming.js');
-  assert.ok(swSrc.includes('sadhana-japa-v21'), 'sw.js must bump cache version to v21');
+  assert.ok(swSrc.includes('sadhana-japa-v22'), 'sw.js must bump cache version to v22');
 });
+
+test('Persistent Share Inbox Reconciliation & Interruption Recovery: MD5/CRC-32 proof, saved_awaiting_cleanup restart, and resumable sessionUri', async () => {
+  // Compute real MD5 & CRC-32 for two distinct devotional image payloads
+  const img15Bytes = new Uint8Array(Buffer.from('SB-1-18-22-devotional-quote-image-62986-bytes-sample'));
+  const img15Md5 = BL.md5Hex(img15Bytes);
+  const img15Crc = BL.crc32Unsigned(img15Bytes);
+
+  const img24Bytes = new Uint8Array(Buffer.from('IMG-20261224-WA0000-gita-study-photo-payload'));
+  const img24Md5 = BL.md5Hex(img24Bytes);
+  const img24Crc = BL.crc32Unsigned(img24Bytes);
+
+  // 1. IMG-20261228-WA0015.jpg already verified in Drive & Firestore WITH matching MD5 -> SAFE auto_cleanup!
+  const cloudWithMd5 = [{
+    id: 'u_drv15',
+    fingerprint: 'res_drv15',
+    title: 'SB 1.18.22 — Real Independence Through Faith in the Lord',
+    storageStatus: 'archived_verified',
+    status: 'saved',
+    metaJson: JSON.stringify({
+      attachmentName: 'IMG-20261228-WA0015.jpg',
+      sizeBytes: img15Bytes.length,
+      contentMd5: img15Md5,
+      drive: { fileId: 'drv_15', name: 'IMG-20261228-WA0015.jpg', sizeBytes: img15Bytes.length, md5Checksum: img15Md5 }
+    })
+  }];
+  const pending15 = {
+    id: 'sh_15',
+    files: [{ name: 'IMG-20261228-WA0015.jpg', type: 'image/jpeg', size: img15Bytes.length, blob: new Blob([img15Bytes]) }],
+    localMd5: img15Md5,
+    localCrc32: img15Crc
+  };
+  const r15Auto = BL.reconcilePendingShare(pending15, cloudWithMd5);
+  assert.equal(r15Auto.action, 'auto_cleanup', 'Exact MD5 match in Drive+Firestore must auto-clear safely');
+  assert.equal(r15Auto.proof, 'md5');
+
+  // 2. Same filename + size WITHOUT stored MD5 -> MUST NEVER auto-clear! Must return suggest_verified_drive!
+  const cloudNoMd5 = [{
+    id: 'u_drv15_nomd5',
+    fingerprint: 'res_drv15_nomd5',
+    title: 'SB 1.18.22 — Real Independence Through Faith in the Lord',
+    storageStatus: 'archived_verified',
+    status: 'saved',
+    metaJson: JSON.stringify({
+      attachmentName: 'IMG-20261228-WA0015.jpg',
+      sizeBytes: img15Bytes.length,
+      drive: { fileId: 'drv_15', name: 'IMG-20261228-WA0015.jpg', sizeBytes: img15Bytes.length }
+    })
+  }];
+  const r15Sug = BL.reconcilePendingShare(pending15, cloudNoMd5);
+  assert.equal(r15Sug.action, 'suggest_verified_drive', 'Filename+size alone must NEVER auto-clear without MD5 proof');
+  assert.equal(r15Sug.proof, 'filename+size');
+
+  // 3. IMG-20261224-WA0000.jpg matches existing ZIP archive entry by CRC-32 + exact size!
+  const cloudZipItem = {
+    id: 'u_zip24',
+    fingerprint: 'att_zip24',
+    title: 'Sunday Gita Class Chart',
+    sourceType: 'whatsapp_gita_group',
+    sourceLabel: 'Bhagavad Gita Study Group',
+    sender: 'Anjana',
+    originDate: '2026-12-24',
+    storageStatus: 'archive_entry',
+    status: 'saved',
+    scriptureRefs: ['BG 4.34'],
+    tags: ['image', 'archive-media'],
+    metaJson: JSON.stringify({
+      attachmentName: 'IMG-20261224-WA0000.jpg',
+      sizeBytes: img24Bytes.length,
+      titleManuallyEdited: true,
+      archive: { fileId: 'zip_gita', fileName: 'Gita.zip', entryPath: 'IMG-20261224-WA0000.jpg', uncompressedSize: img24Bytes.length, crc32: img24Crc }
+    })
+  };
+  const pending24 = {
+    id: 'sh_24',
+    files: [{ name: 'IMG-20261224-WA0000.jpg', type: 'image/jpeg', size: img24Bytes.length, blob: new Blob([img24Bytes]) }],
+    localMd5: img24Md5,
+    localCrc32: img24Crc
+  };
+  const r24Zip = BL.reconcilePendingShare(pending24, [cloudZipItem]);
+  assert.equal(r24Zip.action, 'verified_archive_duplicate', 'CRC-32 + size match must identify identical ZIP archive entry');
+
+  // Different bytes with same filename must NOT match ZIP entry!
+  const differentPending24 = {
+    id: 'sh_24_diff',
+    files: [{ name: 'IMG-20261224-WA0000.jpg', type: 'image/jpeg', size: img24Bytes.length, blob: new Blob([img15Bytes]) }],
+    localMd5: img15Md5,
+    localCrc32: img15Crc
+  };
+  const r24Diff = BL.reconcilePendingShare(differentPending24, [cloudZipItem]);
+  assert.notEqual(r24Diff.action, 'verified_archive_duplicate');
+  assert.equal(r24Diff.proof, 'different_content', 'Different CRC-32 with same filename must be treated as distinct image');
+
+  // Merging standalone Drive upload onto existing ZIP entry preserves provenance & manual title!
+  const mergedZip = BL.mergeDriveIntoExistingArchiveItem(
+    cloudZipItem,
+    { fileId: 'drv_24_standalone', name: 'IMG-20261224-WA0000.jpg', sizeBytes: img24Bytes.length, md5Checksum: img24Md5, verified: true },
+    { title: 'Shared image (IMG-20261224-WA0000.jpg)', scriptureRefs: ['BG 4.35'], keywords: ['guru'] },
+    pending24
+  );
+  assert.equal(mergedZip.fingerprint, 'att_zip24', 'Must preserve original ZIP item fingerprint');
+  assert.equal(mergedZip.title, 'Sunday Gita Class Chart', 'Must preserve manually edited title on merge');
+  assert.equal(mergedZip.sender, 'Anjana', 'Must preserve original chat sender attribution');
+  assert.equal(mergedZip.storageStatus, 'archived_verified');
+  const mergedMeta = BL.parseItemMeta(mergedZip);
+  assert.equal(mergedMeta.archive.entryPath, 'IMG-20261224-WA0000.jpg', 'Must preserve archive reference');
+  assert.equal(mergedMeta.drive.fileId, 'drv_24_standalone', 'Must attach verified Drive reference');
+  assert.equal(mergedMeta.contentMd5, img24Md5);
+
+  // 4. Interruption AFTER Firestore commit and BEFORE inbox cleanup -> restart cleans up with 0 re-uploads & 0 duplicate writes!
+  const store = new Map();
+  let uploads = 0, saves = 0, failDelete = true;
+  const recCrash = {
+    id: 'sh_crash_cleanup',
+    files: [{ name: 'IMG-20261231-WA0001.jpg', type: 'image/jpeg', size: 4200, blob: new Blob(['abc']) }]
+  };
+  await assert.rejects(() => BL.runShareFinalization({
+    rec: recCrash,
+    draft: { title: 'Morning Darshan', category: 'image', sourceType: 'whatsapp_anjana', excerpt: '' },
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending: async (r) => store.set(r.id, JSON.parse(JSON.stringify(r))),
+    deletePending: async (id) => { if (failDelete) throw new Error('IndexedDB transaction aborted'); store.delete(id); },
+    resolveFolder: async () => ({ folderId: 'fld_1', name: 'Bhakti Archive' }),
+    uploadFile: async (opts) => {
+      uploads++;
+      if (opts.onSessionUri) await opts.onSessionUri('https://www.googleapis.com/upload/drive/v3/files?upload_id=sess_123');
+      return { fileId: 'drv_crash_1', name: opts.name, sizeBytes: 4200, verified: true };
+    },
+    saveLibraryItem: async () => { saves++; }
+  }), /IndexedDB/i);
+
+  assert.equal(uploads, 1);
+  assert.equal(saves, 1);
+  const crashedRec = store.get('sh_crash_cleanup');
+  assert.equal(crashedRec.stage, 'saved_awaiting_cleanup', 'Must persist saved_awaiting_cleanup checkpoint before deletePending');
+  assert.ok(crashedRec.committedFingerprint);
+  assert.equal(crashedRec.resumeSessionUri, undefined, 'Session URI must clear once upload completes');
+
+  // After app restart: delete succeeds -> 0 re-uploads and 0 duplicate Firestore writes!
+  failDelete = false;
+  const recRes = await BL.runShareFinalization({
+    rec: crashedRec,
+    draft: crashedRec.draft,
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending: async (r) => store.set(r.id, JSON.parse(JSON.stringify(r))),
+    deletePending: async (id) => store.delete(id),
+    resolveFolder: async () => ({ folderId: 'fld_1', name: 'Bhakti Archive' }),
+    uploadFile: async () => { uploads++; throw new Error('MUST NOT re-upload'); },
+    saveLibraryItem: async () => { saves++; throw new Error('MUST NOT duplicate Firestore save'); }
+  });
+  assert.equal(recRes.ok, true);
+  assert.equal(recRes.cleanedUp, true);
+  assert.equal(uploads, 1, 'Restart after saved_awaiting_cleanup must perform 0 re-uploads');
+  assert.equal(saves, 1, 'Restart after saved_awaiting_cleanup must perform 0 duplicate Firestore saves');
+  assert.equal(store.has('sh_crash_cleanup'), false);
+});
+
+test('DriveClient verifyFolderAccess: returns check.folder, retries once on 401 refresh, and separates auth/network/no_access', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'sadhana-japa/drive-client.js'), 'utf8');
+  let curToken = 'tok_initial';
+  let refreshCalls = 0;
+  let folderResponder = null;
+
+  const mockCloud = {
+    getDriveToken: () => curToken,
+    clearDriveToken: () => { curToken = ''; },
+    requestDriveAccess: async () => { refreshCalls++; curToken = 'tok_refreshed'; return { token: curToken }; },
+    currentUser: { email: 'justin@example.com' }
+  };
+  const mockFetch = async (url, opts) => {
+    if (String(url).includes('/drive/v3/about')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          user: { emailAddress: 'justin@example.com' },
+          storageQuota: { limit: '16106127360', usage: '1000000' }
+        })
+      };
+    }
+    return folderResponder(url, opts);
+  };
+
+  const sandbox = { URL, Blob, SadhanaCloud: mockCloud, fetch: mockFetch };
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(src, ctx);
+  const DC = sandbox.DriveClient;
+
+  // 1. Valid folder check returns BOTH check.folder AND check.id/name
+  folderResponder = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      id: 'fld_bhakti',
+      name: 'Bhakti Archive',
+      mimeType: 'application/vnd.google-apps.folder',
+      trashed: false,
+      webViewLink: 'https://drive.google.com/drive/folders/fld_bhakti',
+      capabilities: { canAddChildren: true }
+    })
+  });
+  const okRes = await DC.verifyFolderAccess('fld_bhakti');
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.folder.folderId, 'fld_bhakti');
+  assert.equal(okRes.folder.name, 'Bhakti Archive');
+
+  // 2. Expired token (401 on first call -> automatic refresh -> 200 on retry) succeeds without forcing folder reselection!
+  let attempt = 0;
+  folderResponder = async () => {
+    attempt++;
+    if (attempt === 1) return { ok: false, status: 401, json: async () => ({}) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 'fld_bhakti',
+        name: 'Bhakti Archive',
+        mimeType: 'application/vnd.google-apps.folder',
+        trashed: false,
+        capabilities: { canAddChildren: true }
+      })
+    };
+  };
+  const retryRes = await DC.verifyFolderAccess('fld_bhakti');
+  assert.equal(retryRes.ok, true, '401 followed by token refresh must succeed automatically');
+  assert.equal(refreshCalls, 1);
+
+  // 3. Transient network error returns reason: "network" (never falsely triggers folder re-selection!)
+  folderResponder = async () => { throw new TypeError('Failed to fetch'); };
+  const netRes = await DC.verifyFolderAccess('fld_bhakti');
+  assert.equal(netRes.ok, false);
+  assert.equal(netRes.reason, 'network');
+
+  // 4. HTTP 404 returns reason: "no_access"
+  folderResponder = async () => ({ ok: false, status: 404, json: async () => ({}) });
+  const notFoundRes = await DC.verifyFolderAccess('fld_bhakti');
+  assert.equal(notFoundRes.ok, false);
+  assert.equal(notFoundRes.reason, 'no_access');
+
+  // 5. Read-only folder returns reason: "read_only"
+  folderResponder = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      id: 'fld_ro',
+      name: 'Read Only',
+      mimeType: 'application/vnd.google-apps.folder',
+      trashed: false,
+      capabilities: { canAddChildren: false }
+    })
+  });
+  const roRes = await DC.verifyFolderAccess('fld_ro');
+  assert.equal(roRes.ok, false);
+  assert.equal(roRes.reason, 'read_only');
+});
+
+test('OCR Title Intelligence & Content Separation: rejects branding/garbled headers, distinguishes purport quotes, and never leaks OCR into item.excerpt', () => {
+  // Real-device SB 1.18.22 quote card with branding header + center body + footer citation
+  const rawSb = [
+    'ee] Every day with SrilaPrabhupada',
+    '@SrilaPrabhupadaQuotes',
+    'Real independence means full faith in the Supreme Personality of Godhead.',
+    'Srimad-Bhagavatam 1.18.22, Purport'
+  ].join('\n');
+  const layoutSb = {
+    imageWidth: 1080,
+    imageHeight: 1080,
+    lines: [
+      { text: 'ee] Every day with SrilaPrabhupada', confidence: 58, y0: 40, y1: 72, height: 32 },
+      { text: '@SrilaPrabhupadaQuotes', confidence: 71, y0: 82, y1: 104, height: 22 },
+      { text: 'Real independence means full faith in the Supreme Personality of Godhead.', confidence: 84, y0: 380, y1: 446, height: 66 },
+      { text: 'Srimad-Bhagavatam 1.18.22, Purport', confidence: 80, y0: 960, y1: 992, height: 32 }
+    ]
+  };
+  const propSb = BL.proposeResourceNaming({
+    fileName: 'IMG-20261228-WA0015.jpg',
+    mimeType: 'image/jpeg',
+    category: 'image',
+    ocrText: rawSb,
+    ocrConfidence: 63,
+    ocrLayout: layoutSb
+  });
+  assert.equal(propSb.sufficientEvidence, true);
+  assert.equal(propSb.isPurportQuote, true, 'Must recognize Śrīla Prabhupāda purport quote');
+  assert.ok(propSb.title.startsWith('SB 1.18.22 — '), 'Title must include verified SB 1.18.22 reference');
+  assert.ok(!/Every day with|ee\]|@Srila/i.test(propSb.title), 'Branding/garbled header MUST be rejected from title');
+  assert.ok(/Real independence/i.test(propSb.title), 'Must select primary center body text over branding');
+
+  // Garbled body text + verified SB 1.18.22 purport reference -> honest fallback title!
+  const rawGarbled = [
+    'ee] Every day with SrilaPrabhupada',
+    'x!# qz^~ ||| ==',
+    'Srimad-Bhagavatam 1.18.22 Purport'
+  ].join('\n');
+  const propFallback = BL.proposeResourceNaming({
+    fileName: 'IMG-20261228-WA0015.jpg',
+    mimeType: 'image/jpeg',
+    category: 'image',
+    ocrText: rawGarbled,
+    ocrConfidence: 52
+  });
+  assert.equal(propFallback.title, 'SB 1.18.22 — Prabhupāda Purport Quote', 'Must use honest fallback rather than corrupted OCR');
+
+  // buildSharedLibraryItem MUST NEVER copy OCR into item.excerpt or item.notes!
+  const sharedItem = BL.buildSharedLibraryItem(
+    { id: 'sh_ocr_sep', files: [{ name: 'IMG-20261228-WA0015.jpg', type: 'image/jpeg', size: 62986 }] },
+    {
+      title: propSb.title,
+      category: 'image',
+      sourceType: 'share_target',
+      excerpt: '',
+      ocrCleanText: propSb.ocrExcerpt,
+      ocrRawText: rawSb,
+      ocrConfidence: 63,
+      isPurportQuote: true,
+      scriptureRefs: propSb.scriptureRefs,
+      keywords: propSb.keywords
+    },
+    { fileId: 'drv_15', name: 'IMG-20261228-WA0015.jpg', sizeBytes: 62986, verified: true },
+    'archived_verified',
+    '2026-12-31'
+  );
+  assert.equal(sharedItem.excerpt, '', 'Raw or cleaned OCR MUST NEVER be copied into item.excerpt');
+  assert.equal(sharedItem.notes, '', 'OCR MUST NEVER be inserted into personal reflection notes');
+  const meta = BL.parseItemMeta(sharedItem);
+  assert.ok(meta.ocr && meta.ocr.cleanText.includes('Real independence'), 'Cleaned OCR stored in meta.ocr.cleanText');
+  assert.equal(meta.ocr.isPurportQuote, true);
+
+  // Search MUST still find the item via meta.ocr.cleanText!
+  const hits = BL.filterLibrary([sharedItem], { tab: 'all', query: 'independence' });
+  assert.equal(hits.length, 1, 'Library search must match meta.ocr.cleanText');
+});
+
+test('Confidence-Gated Curation, Archive Restore, Non-Devotional Guardrails, Diagnostics Redaction & 264-Record Preservation', () => {
+  const SC = loadCompanionLogic();
+
+  // 1. Confidence-gated curation: high-confidence auto-selected, ambiguous captions unchecked, manual edits protected!
+  const curItems = [
+    {
+      id: 'c_high', fingerprint: 'fp_ch', title: 'IMG-20261220-WA0001.jpg', category: 'image',
+      sourceType: 'whatsapp_gita_group', excerpt: 'BG 18.66 surrender purport explained by Srila Prabhupada',
+      status: 'saved', storageStatus: 'archived_verified', metaJson: JSON.stringify({ attachmentName: 'IMG-20261220-WA0001.jpg' })
+    },
+    {
+      id: 'c_ambig', fingerprint: 'fp_ca', title: 'IMG-20261220-WA0002.jpg', category: 'image',
+      sourceType: 'share_target', excerpt: 'Look at this one',
+      status: 'saved', storageStatus: 'archived_verified', metaJson: JSON.stringify({ attachmentName: 'IMG-20261220-WA0002.jpg' })
+    },
+    {
+      id: 'c_manual', fingerprint: 'fp_cm', title: 'SB 1.18.22 — Real Independence Through Faith in the Lord', category: 'image',
+      sourceType: 'share_target', excerpt: '',
+      status: 'saved', storageStatus: 'archived_verified', metaJson: JSON.stringify({ titleManuallyEdited: true })
+    },
+    {
+      id: 'c_job', fingerprint: 'fp_cj', title: 'Software Engineer Hiring Now', category: 'link',
+      sourceType: 'whatsapp_gita_group', url: 'https://www.indeed.com/viewjob?jk=123',
+      status: 'archived', storageStatus: 'cloud_only', metaJson: '{}'
+    }
+  ];
+
+  const improv = BL.findImprovableLibraryItems(curItems, { selfNames: ['Justin Timmons'], includeManual: true });
+  const highRow = improv.find((x) => x.item.id === 'c_high');
+  const ambigRow = improv.find((x) => x.item.id === 'c_ambig');
+  const manualRow = improv.find((x) => x.item.id === 'c_manual');
+  assert.equal(highRow.autoApprove, true, 'High-confidence devotional caption must default-select');
+  assert.equal(ambigRow.autoApprove, false, 'Ambiguous short caption must stay UNCHECKED for review');
+  assert.equal(manualRow.isManual, true);
+  assert.equal(manualRow.autoApprove, false, 'Manually edited title must remain protected');
+  assert.equal(improv.find((x) => x.item.id === 'c_job'), undefined, 'Archived items excluded from title improver');
+
+  // 2. Archived filter discovers archived records while All hides them; non-devotional guardrail flags job listings!
+  assert.equal(BL.filterLibrary(curItems, { tab: 'all' }).length, 3, 'All tab must show only active (non-archived) records');
+  assert.equal(BL.filterLibrary(curItems, { tab: 'archived' }).length, 1, 'Archived tab must surface archived records for restore');
+  assert.equal(BL.isUnrelatedNonDevotional(curItems[3]), true, 'Indeed job listing must be flagged non-devotional');
+  assert.equal(BL.isUnrelatedNonDevotional(curItems[2]), false, 'Devotional SB 1.18.22 resource must not be flagged non-devotional');
+
+  // 3. Sanitized diagnostics report MUST redact OAuth tokens, URLs, phone numbers & emails!
+  const diag = BL.buildSanitizedDiagnostics({
+    appVersion: 'sadhana-japa-v22',
+    swControlled: true,
+    syncState: 'Synced',
+    signedIn: true,
+    lastSyncIso: '2026-12-31T22:00:00.000Z',
+    libraryItems: curItems,
+    pendingShares: [{ id: 'p1', stage: 'uploaded_uncommitted' }],
+    folderConfigured: true,
+    folderName: 'Bhakti Archive',
+    folderAuthStatus: 'Verified ✓',
+    lastErrorStage: 'folder_auth',
+    lastErrorMessage: 'Bearer ya29.a0SECRET_TOKEN_XYZ failed for user@example.com at https://private.example/secret call 806-555-1234'
+  });
+  assert.ok(diag.includes('sadhana-japa-v22'));
+  assert.ok(diag.includes('3 active, 1 archived'));
+  assert.ok(!diag.includes('ya29.'), 'OAuth token must be redacted from diagnostics');
+  assert.ok(!diag.includes('SECRET_TOKEN'), 'Bearer token must be redacted from diagnostics');
+  assert.ok(!diag.includes('user@example.com'), 'Email must be redacted from diagnostics');
+  assert.ok(!diag.includes('806-555-1234'), 'Phone number must be redacted from diagnostics');
+  assert.ok(!diag.includes('https://private.example'), 'URL must be redacted from diagnostics');
+
+  // 4. 264-record backup & restore preserves all records, OCR metadata, captions, and zero duplicates!
+  const lib264 = Array.from({ length: 264 }, (_, i) => ({
+    id: 'u_rec_' + i,
+    fingerprint: 'fp_rec_' + i,
+    title: 'Devotional Record ' + i,
+    category: i % 3 === 0 ? 'image' : 'note',
+    sourceType: 'whatsapp_gita_group',
+    excerpt: 'Caption ' + i,
+    notes: 'Reflection ' + i,
+    status: i < 5 ? 'archived' : 'saved',
+    storageStatus: 'archived_verified',
+    metaJson: JSON.stringify({ ocr: { cleanText: 'OCR text ' + i, confidence: 82 }, titleManuallyEdited: i === 0 })
+  }));
+  const st264 = { settings: { baseTarget: 16 }, today: { date: '2026-12-31', rounds: 16 }, history: {}, holy: [], questions: [] };
+  const backup = SC.buildVersionedBackup(st264, lib264);
+  const parsedBackup = SC.parseAndPreviewBackup(JSON.stringify(backup), st264, lib264);
+  assert.equal(parsedBackup.ok, true);
+  assert.equal(parsedBackup.bhaktiLibrary.length, 264, 'All 264 library records must be preserved in backup');
+  assert.equal(parsedBackup.overlapLibraryCount, 264, 'Restoring existing 264 records must detect all duplicates cleanly');
+  assert.equal(parsedBackup.newLibraryCount, 0, 'Restoring existing 264 records must create 0 duplicate records');
+
+  // 5. Privacy & zero-cost invariants across UI & HTML
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-ui.js'), 'utf8');
+  const htmlSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/index.html'), 'utf8');
+  const cloudSrc = fs.readFileSync(path.join(ROOT, 'src/cloud-sync.js'), 'utf8');
+  assert.ok(uiSrc.includes('id="elExcerpt"'), 'Edit dialog must include editable Caption/Excerpt field');
+  assert.ok(uiSrc.includes('id="elOcrText"'), 'Edit dialog must include collapsible OCR editor');
+  assert.ok(uiSrc.includes('openRepairPendingSharesModal'), 'Repair Pending Shares action must exist');
+  assert.ok(htmlSrc.includes('id="libDiagCard"'), 'Settings must include collapsible Bhakti Library Diagnostics');
+  assert.ok(!cloudSrc.includes('auth/drive.readonly') && !cloudSrc.includes('auth/drive"'), 'Must NEVER request broad Drive scopes');
+});
+
 
 
 

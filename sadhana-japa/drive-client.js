@@ -38,6 +38,8 @@
     if (!Cloud || !Cloud.requestDriveAccess) {
       throw new Error('Cloud sync is not available in this session.');
     }
+    var cached = Cloud.getDriveToken ? Cloud.getDriveToken() : '';
+    if (cached) return { token: cached };
     var auth = await Cloud.requestDriveAccess();
     if (!auth || !auth.token) {
       throw new Error('Google Drive per-file authorization was not completed.');
@@ -256,6 +258,9 @@
       }
       sessionUri = initResp.headers.get('Location') || '';
       if (!sessionUri) throw new Error('Google Drive did not return a resumable upload URI.');
+      if (typeof o.onSessionUri === 'function') {
+        try { await o.onSessionUri(sessionUri); } catch (e) {}
+      }
     }
 
     // 2. Upload chunks with automatic interrupted-upload offset recovery
@@ -340,29 +345,75 @@
     return meta;
   }
 
-  // Revalidate access to a remembered private Drive destination folder under strict drive.file scope
-  async function verifyFolderAccess(folderId) {
-    if (!folderId) return { ok: false, reason: 'missing' };
-    var verified = await verifyAccountAndQuota(0);
-    var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(folderId) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)';
-    var resp = await fetch(url, { headers: { Authorization: 'Bearer ' + verified.token } });
-    if (resp.status === 401) {
-      var Cloud = getCloud();
-      if (Cloud && Cloud.clearDriveToken) Cloud.clearDriveToken();
-      return { ok: false, reason: 'expired' };
+  // Revalidate access to a remembered private Drive destination folder under strict drive.file scope.
+  // Distinguishes auth vs account mismatch vs transient network error vs genuine per-file permission loss,
+  // and retries once after refreshing an expired token before ever asking the user to re-select the folder!
+  async function verifyFolderAccess(folderId, opts) {
+    var o = opts || {};
+    var fetchFn = o.fetchImpl || fetch;
+    if (!folderId) return { ok: false, reason: 'missing', code: 'DRIVE_FOLDER_MISSING', message: 'No destination folder saved.' };
+
+    var Cloud = getCloud();
+    var attempt = 0;
+    while (attempt < 2) {
+      attempt++;
+      var verified;
+      try {
+        verified = o.verifyAccountImpl ? await o.verifyAccountImpl() : await verifyAccountAndQuota(0);
+      } catch (authErr) {
+        var msg = (authErr && authErr.message) || 'Google Drive authorization needed.';
+        var isMismatch = (authErr && authErr.code === 'DRIVE_AUTH_MISMATCH') || /mismatch/i.test(msg);
+        var isNet = !isMismatch && (/failed to fetch|network|offline|load failed/i.test(msg) || (typeof navigator !== 'undefined' && navigator.onLine === false));
+        if (isNet) {
+          return { ok: false, reason: 'network', code: 'DRIVE_NETWORK_ERROR', message: 'Could not reach Google Drive right now (check your connection).' };
+        }
+        return {
+          ok: false,
+          reason: isMismatch ? 'account_mismatch' : 'auth',
+          code: (authErr && authErr.code) || (isMismatch ? 'DRIVE_AUTH_MISMATCH' : 'DRIVE_AUTH_EXPIRED'),
+          message: msg
+        };
+      }
+
+      var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(folderId) +
+        '?fields=id,name,mimeType,trashed,webViewLink,capabilities(canAddChildren)';
+      var resp;
+      try {
+        resp = await fetchFn(url, { headers: { Authorization: 'Bearer ' + verified.token } });
+      } catch (netErr) {
+        return { ok: false, reason: 'network', code: 'DRIVE_NETWORK_ERROR', message: 'Temporary connection error while checking your Drive folder.' };
+      }
+
+      if (resp.status === 401) {
+        if (Cloud && Cloud.clearDriveToken) Cloud.clearDriveToken();
+        if (attempt === 1 && !o.noRetryAuth) continue; // Refresh token and retry folder verification once!
+        return { ok: false, reason: 'auth', code: 'DRIVE_AUTH_EXPIRED', message: 'Your Google Drive session expired. Authorize to continue using your saved folder.' };
+      }
+      if (resp.status >= 500 || resp.status === 429) {
+        return { ok: false, reason: 'network', code: 'DRIVE_TEMP_UNAVAILABLE', message: 'Google Drive is temporarily busy (HTTP ' + resp.status + '). Please retry in a moment.' };
+      }
+      if (resp.status === 403 || resp.status === 404) {
+        return { ok: false, reason: 'no_access', code: 'DRIVE_FOLDER_NO_ACCESS', message: 'Per-file access to this folder is not active in the current Drive grant.' };
+      }
+      if (!resp.ok) {
+        return { ok: false, reason: 'http_error', code: 'DRIVE_HTTP_' + resp.status, message: 'Google Drive returned HTTP ' + resp.status + ' while checking your folder.' };
+      }
+      var data = await resp.json();
+      if (!data || data.trashed || data.mimeType !== 'application/vnd.google-apps.folder') {
+        return { ok: false, reason: 'trashed_or_invalid', code: 'DRIVE_FOLDER_INVALID', message: 'The remembered folder was moved to Trash or is no longer a folder.' };
+      }
+      if (data.capabilities && data.capabilities.canAddChildren === false) {
+        return { ok: false, reason: 'read_only', code: 'DRIVE_FOLDER_READONLY', message: 'This folder does not allow adding new files.' };
+      }
+      var folderObj = {
+        id: data.id,
+        folderId: data.id,
+        name: data.name || 'Bhakti Archive',
+        webViewLink: data.webViewLink || ('https://drive.google.com/drive/folders/' + encodeURIComponent(data.id))
+      };
+      return { ok: true, id: folderObj.id, name: folderObj.name, folder: folderObj };
     }
-    if (resp.status === 403 || resp.status === 404) {
-      return { ok: false, reason: 'no_access' };
-    }
-    if (!resp.ok) return { ok: false, reason: 'http_' + resp.status };
-    var data = await resp.json();
-    if (!data || data.trashed || data.mimeType !== 'application/vnd.google-apps.folder') {
-      return { ok: false, reason: 'invalid_folder' };
-    }
-    if (data.capabilities && data.capabilities.canAddChildren === false) {
-      return { ok: false, reason: 'read_only' };
-    }
-    return { ok: true, id: data.id, name: data.name || 'Bhakti Archive' };
+    return { ok: false, reason: 'auth', code: 'DRIVE_AUTH_EXPIRED', message: 'Google Drive authorization required.' };
   }
 
   // On-demand random-access fetch of ONE entry inside a Drive ZIP archive (never downloads full archive!)

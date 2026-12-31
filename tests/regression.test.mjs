@@ -730,3 +730,146 @@ test('ZipReader: rejects malformed, encrypted, unsupported method, and aborts Dr
   assert.equal(aborted, true, 'AbortController must cancel full-file download immediately');
 });
 
+test('Bhakti Library Classifier: never misclassifies system notices, disappearing messages, greetings, or ordinary mentor messages as guidance', () => {
+  const transcript = [
+    // System & disappearing-message notices (including ones containing colons!)
+    '12/01/2026, 6:00 AM - Messages and calls are end-to-end encrypted. No one outside of this chat can read or listen to them.',
+    '12/01/2026, 6:01 AM - Anjana turned on disappearing messages. New messages will disappear from this chat 90 days after they\'re sent, except when kept. Tap to change: settings',
+    '12/01/2026, 6:02 AM - You updated the message timer. All new messages will disappear from this chat 24 hours after they\'re sent.',
+    '12/01/2026, 6:03 AM - Your security code with Anjana changed. Tap to learn more.',
+    '12/01/2026, 6:04 AM - Anjana pinned a message',
+    '12/01/2026, 6:05 AM - Anjana: This message was deleted',
+    // Ordinary mentor messages, greetings, logistics & Zoom links — MUST NOT become guidance or auto-select!
+    '12/02/2026, 9:00 AM - Anjana: Hare Krishna Justin! Hope you and your family are doing well!',
+    '12/02/2026, 9:02 AM - Anjana: Sorry I missed your call earlier, I can call you back after 5pm today if that works.',
+    '12/02/2026, 9:05 AM - Raj: Are we still meeting at 6pm on Thursday? Let me know what time works best for you.',
+    '12/02/2026, 9:06 AM - Anjana: Here is the Zoom link for tonight\'s check-in https://us02web.zoom.us/j/12345678901',
+    '12/02/2026, 9:10 AM - Justin: Thank you so much, sounds great! See you then!',
+    // Justin's spiritual question -> distinguished as self_question (NOT mentor guidance, NOT auto-selected)
+    '12/03/2026, 7:00 AM - Justin: How should I handle my mind wandering when I chant japa early in the morning?',
+    // High-confidence mentor guidance replying to Justin's question -> guidance + high confidence + preserves context!
+    '12/03/2026, 7:05 AM - Anjana: Hare Krishna Justin! Don\'t worry when your mind wanders during japa. Try to gently bring your attention back to hearing the holy name clearly, one syllable at a time. Srila Prabhupada explains that steady, humble practice in Krishna consciousness purifies the heart gradually.',
+    // Uncertain / potential mentor guidance -> review tier (UNSELECTED by default!)
+    '12/04/2026, 8:00 AM - Raj: Keep your morning sadhana steady this week and stay peaceful.',
+    // Real scripture reference -> scripture + high confidence
+    '12/04/2026, 8:15 AM - Anjana: Please reflect on BG 6.26 whenever the mind wanders away.',
+    // Real devotional video link -> link/video + high confidence
+    '12/04/2026, 8:20 AM - Raj: Wonderful class on humility https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    // Generic WhatsApp video filename with accompanying message -> improved title, SAME dedupe fingerprint!
+    '12/05/2026, 6:10 PM - Anjana: Here is the Sunday Bhagavad Gita class recording on surrender',
+    '12/05/2026, 6:11 PM - Anjana: VID-20261205-WA0004.mp4 (file attached)',
+    // Attachment with inline caption -> improved title from caption
+    '12/05/2026, 6:15 PM - Anjana: AUD-20261205-WA0005.opus (file attached)\nTulasi puja morning kirtan recording',
+  ].join('\n');
+
+  const archiveEntries = [
+    { path: 'media/VID-20261205-WA0004.mp4', uncompressedSize: 4194304, compressedSize: 4194304, crc32: 0x11111111, compressionMethod: 0, localHeaderOffset: 50 },
+    { path: 'media/AUD-20261205-WA0005.opus', uncompressedSize: 204800, compressedSize: 204800, crc32: 0x22222222, compressionMethod: 0, localHeaderOffset: 500 },
+  ];
+
+  const parsed = BL.parseWhatsAppChat(transcript, {
+    sourceType: 'whatsapp_anjana',
+    sourceLabel: 'Anjana (WhatsApp)',
+    archiveFileId: 'drv_anjana_zip',
+    archiveFileName: 'Anjana_Export.zip',
+    archiveEntries,
+    selfNames: ['Justin'],
+  });
+
+  // 1. All 6 WhatsApp system / disappearing-message / deleted notices completely skipped
+  assert.equal(parsed.stats.skippedSystem, 6);
+  assert.equal(parsed.items.some((x) => /disappearing|encrypted|security code|pinned|deleted/i.test(x.excerpt || '')), false);
+
+  // 2. Ordinary mentor messages, greetings, logistics & Zoom links are NOT guidance and NOT auto-selected!
+  const missedCall = parsed.items.find((x) => /missed your call/i.test(x.excerpt));
+  assert.ok(missedCall);
+  assert.notEqual(missedCall.category, 'guidance');
+  assert.equal(missedCall.autoSelect, false);
+  assert.equal(missedCall.lowValue, true);
+
+  const greeting = parsed.items.find((x) => /hope you and your family/i.test(x.excerpt));
+  assert.ok(greeting);
+  assert.notEqual(greeting.category, 'guidance');
+  assert.equal(greeting.autoSelect, false);
+
+  const meetingQ = parsed.items.find((x) => /still meeting at 6pm/i.test(x.excerpt));
+  assert.ok(meetingQ);
+  assert.notEqual(meetingQ.category, 'guidance');
+  assert.equal(meetingQ.autoSelect, false);
+
+  const zoomMsg = parsed.items.find((x) => /zoom\.us/i.test(x.excerpt));
+  assert.ok(zoomMsg);
+  assert.equal(zoomMsg.autoSelect, false);
+  assert.equal(zoomMsg.lowValue, true);
+
+  // 3. Justin's question is distinguished as self_question (NOT mentor guidance, NOT auto-selected)
+  const myQ = parsed.items.find((x) => /mind wandering when I chant japa/i.test(x.excerpt));
+  assert.ok(myQ);
+  assert.equal(myQ.importKind, 'self_question');
+  assert.notEqual(myQ.category, 'guidance');
+  assert.equal(myQ.autoSelect, false);
+
+  // 4. High-confidence mentor guidance is auto-selected AND preserves Justin's question as context!
+  const highGuid = parsed.items.find((x) => /bring your attention back to hearing the holy name/i.test(x.excerpt));
+  assert.ok(highGuid);
+  assert.equal(highGuid.category, 'guidance');
+  assert.equal(highGuid.confidence, 'high');
+  assert.equal(highGuid.autoSelect, true);
+  assert.ok(highGuid.meta && highGuid.meta.context, 'Guidance must preserve preceding Q&A context');
+  assert.equal(highGuid.meta.context.beforeSender, 'Justin');
+  assert.ok(/mind wandering/i.test(highGuid.meta.context.beforeExcerpt));
+
+  // 5. Uncertain mentor guidance goes to review tier and stays UNSELECTED by default!
+  const reviewGuid = parsed.items.find((x) => /morning sadhana steady/i.test(x.excerpt));
+  assert.ok(reviewGuid);
+  assert.equal(reviewGuid.category, 'guidance');
+  assert.equal(reviewGuid.confidence, 'review');
+  assert.equal(reviewGuid.importKind, 'guidance_review');
+  assert.equal(reviewGuid.autoSelect, false);
+
+  // 6. Scripture & Devotional Video Link recognized with high confidence
+  const bgMsg = parsed.items.find((x) => (x.scriptureRefs || []).includes('BG 6.26'));
+  assert.ok(bgMsg && bgMsg.category === 'scripture' && bgMsg.autoSelect === true);
+  const ytMsg = parsed.items.find((x) => /youtube\.com\/watch/i.test(x.url || ''));
+  assert.ok(ytMsg && ytMsg.category === 'video' && ytMsg.autoSelect === true);
+
+  // 7. Attachment titles improved via accompanying message & inline caption while keeping EXACT dedupe fingerprint!
+  const vidAtt = parsed.items.find((x) => x.entityType === 'attachment' && x.meta.attachmentName === 'VID-20261205-WA0004.mp4');
+  assert.ok(vidAtt);
+  assert.ok(/Sunday Bhagavad Gita class recording/i.test(vidAtt.title), `Expected enhanced video title, got: ${vidAtt.title}`);
+  const expectedStableFp = BL.fingerprintAttachment({
+    archiveFileId: 'drv_anjana_zip',
+    sourceType: 'whatsapp_anjana',
+    entryPath: 'media/VID-20261205-WA0004.mp4',
+    attachmentName: 'VID-20261205-WA0004.mp4',
+    sizeBytes: 4194304,
+  });
+  assert.equal(vidAtt.fingerprint, expectedStableFp, 'Attachment dedupe fingerprint MUST remain identical across upgrades');
+
+  const audAtt = parsed.items.find((x) => x.entityType === 'attachment' && x.meta.attachmentName === 'AUD-20261205-WA0005.opus');
+  assert.ok(audAtt);
+  assert.ok(/Tulasi puja morning kirtan/i.test(audAtt.title), `Expected caption-based audio title, got: ${audAtt.title}`);
+
+  // 8. Independent import filters strictly isolate each bucket without cross-contamination
+  const onlyGuidance = BL.filterImportCandidates(parsed.items, { attachments: false, scripture: false, links: false, guidance: true, review: false, self: false }, true);
+  assert.ok(onlyGuidance.length >= 1);
+  assert.ok(onlyGuidance.every((x) => x.importKind === 'guidance_high'));
+
+  const onlyReview = BL.filterImportCandidates(parsed.items, { attachments: false, scripture: false, links: false, guidance: false, review: true, self: false }, true);
+  assert.ok(onlyReview.some((x) => x.fingerprint === reviewGuid.fingerprint));
+  assert.ok(onlyReview.every((x) => x.importKind === 'guidance_review'));
+
+  const onlyScripture = BL.filterImportCandidates(parsed.items, { attachments: false, scripture: true, links: false, guidance: false, review: false, self: false }, true);
+  assert.ok(onlyScripture.some((x) => x.fingerprint === bgMsg.fingerprint));
+  assert.ok(onlyScripture.every((x) => BL.importBucketOf(x) === 'scripture'));
+
+  const onlyLinks = BL.filterImportCandidates(parsed.items, { attachments: false, scripture: false, links: true, guidance: false, review: false, self: false }, true);
+  assert.ok(onlyLinks.some((x) => x.fingerprint === ytMsg.fingerprint));
+  assert.ok(onlyLinks.every((x) => BL.importBucketOf(x) === 'links'));
+
+  const onlyAttachments = BL.filterImportCandidates(parsed.items, { attachments: true, scripture: false, links: false, guidance: false, review: false, self: false }, true);
+  assert.equal(onlyAttachments.length, 2);
+  assert.ok(onlyAttachments.every((x) => x.entityType === 'attachment'));
+});
+
+

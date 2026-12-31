@@ -333,6 +333,14 @@
       '</div>';
     }
 
+    var ctxHtml = '';
+    if (meta.context && meta.context.beforeExcerpt) {
+      ctxHtml = '<div class="small" style="margin-top:4px;padding:4px 8px;border-left:2px solid var(--line);color:var(--muted);font-style:italic">' +
+        'In reply to ' + esc(meta.context.beforeSender || 'earlier') + ': “' +
+        esc(meta.context.beforeExcerpt.length > 140 ? (meta.context.beforeExcerpt.slice(0, 137) + '…') : meta.context.beforeExcerpt) + '”' +
+      '</div>';
+    }
+
     return '<div class="jentry" style="cursor:default">' +
       '<div class="jentry-hd" style="align-items:flex-start">' +
         '<div style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title) + '</b></div>' +
@@ -340,6 +348,7 @@
       '</div>' +
       '<div class="small" style="margin-top:2px">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (it.storageStatus === 'archived_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span></div>' +
       (refsHtml ? '<div style="margin-top:4px">' + refsHtml + '</div>' : '') +
+      ctxHtml +
       (it.excerpt ? '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap">' + esc(it.excerpt.length > 260 ? (it.excerpt.slice(0, 257) + '…') : it.excerpt) + '</div>' : '') +
       (it.notes ? '<div class="small" style="margin-top:3px;color:var(--saf2)">Note: ' + esc(it.notes) + '</div>' : '') +
       sugHtml +
@@ -633,15 +642,34 @@
     return 'whatsapp_gita_group';
   }
 
-  /* ---------- Curated Import Preview Modal (Noise Filter, Dedupe & Cherry-Pick) ---------- */
+  /* ---------- Curated Import Preview Modal (Independent Filters, Confidence Tiers & Stable Selection) ---------- */
   function openCuratedImportPreview(cfg) {
     var BL = getBL();
     var existingFps = {};
     allLibraryItems().forEach(function (it) { if (it && it.fingerprint) existingFps[it.fingerprint] = true; });
 
+    var Cloud = root.SadhanaCloud || null;
+    var selfNames = ['justin', 'you', 'me'];
+    if (Cloud && Cloud.currentUser && Cloud.currentUser.displayName) {
+      var dn = String(Cloud.currentUser.displayName).trim();
+      if (dn) {
+        selfNames.push(dn);
+        var first = dn.split(/\s+/)[0];
+        if (first && first.length >= 3) selfNames.push(first);
+      }
+    }
+
     var curSource = cfg.defaultSource || 'whatsapp_gita_group';
-    var hideChatter = true;
-    var filterMode = 'curated'; // curated | attachments | guidance_scripture | all
+    var hideNoise = true;
+    // Independent visibility toggles — changing these NEVER alters selectedMap or overrides explicit user checkboxes!
+    var buckets = {
+      attachments: true,
+      scripture: true,
+      links: true,
+      guidance: true,
+      review: true,
+      self: false
+    };
     var parsed = null;
     var selectedMap = {};
 
@@ -651,12 +679,14 @@
         sourceLabel: BL.SOURCE_LABELS[curSource],
         archiveFileId: cfg.archiveFileId || '',
         archiveFileName: cfg.archiveFileName || '',
-        archiveEntries: cfg.archiveIndex ? cfg.archiveIndex.entries : []
+        archiveEntries: cfg.archiveIndex ? cfg.archiveIndex.entries : [],
+        selfNames: selfNames
       });
+      // Auto-select ONLY high-confidence, non-duplicate resources; leave uncertain/review guidance unselected
       selectedMap = {};
       parsed.items.forEach(function (it) {
         var dup = !!existingFps[it.fingerprint];
-        var keep = !dup && !it.lowValue && it.storageStatus !== 'import_incomplete';
+        var keep = !dup && !!it.autoSelect && it.confidence === 'high' && it.storageStatus !== 'import_incomplete';
         if (keep) selectedMap[it.fingerprint] = true;
       });
     }
@@ -665,14 +695,16 @@
     var d = $('dlg'), f = $('dlgForm');
 
     function renderModal() {
-      var visible = parsed.items.filter(function (it) {
-        if (hideChatter && it.lowValue) return false;
-        if (filterMode === 'attachments') return it.entityType === 'attachment';
-        if (filterMode === 'guidance_scripture') return it.category === 'guidance' || it.category === 'scripture' || it.category === 'link';
-        return true;
+      var counts = { attachments: 0, scripture: 0, links: 0, guidance: 0, review: 0, self: 0, noise: 0 };
+      parsed.items.forEach(function (it) {
+        var b = BL.importBucketOf(it);
+        if (counts[b] != null) counts[b]++;
       });
+
+      var visible = BL.filterImportCandidates(parsed.items, buckets, hideNoise);
       var dupCount = parsed.items.filter(function (it) { return !!existingFps[it.fingerprint]; }).length;
       var selCount = Object.keys(selectedMap).filter(function (k) { return selectedMap[k]; }).length;
+      var visSelCount = visible.filter(function (it) { return !!selectedMap[it.fingerprint]; }).length;
 
       var idxBanner = cfg.archiveIndex
         ? '<div class="soft-card" style="margin:6px 0;padding:8px 10px"><b>🗜️ ' + esc(cfg.archiveFileName) + '</b>' +
@@ -680,6 +712,15 @@
             (cfg.archiveIndex.isZip64 ? ' · ZIP64' : '') + ' · Zero media extracted to phone ✓</div>' +
           '</div>'
         : '<div class="small" style="margin-bottom:6px">File: <b>' + esc(cfg.archiveFileName || 'WhatsApp chat') + '</b></div>';
+
+      var chipDefs = [
+        ['attachments', '📎 Attachments (' + counts.attachments + ')'],
+        ['scripture', '📖 Scripture (' + counts.scripture + ')'],
+        ['links', '🔗 Links (' + counts.links + ')'],
+        ['guidance', '🙏 Guidance (' + counts.guidance + ')'],
+        ['review', '🔎 Review guidance (' + counts.review + ')'],
+        ['self', '📝 My notes (' + counts.self + ')']
+      ];
 
       f.innerHTML =
         '<b>📥 Curated WhatsApp Import Preview</b>' +
@@ -689,45 +730,81 @@
             return '<option value="' + o[0] + '"' + (curSource === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
           }).join('') +
         '</select></label>' +
-        '<div class="small">' + parsed.items.length + ' items found · <b>' + selCount + ' selected</b>' + (dupCount ? ' · ' + dupCount + ' already in library (deduped)' : '') + '</div>' +
+        '<div class="small">' +
+          '<b>' + selCount + ' selected</b> to import · Showing ' + visible.length + ' (' + visSelCount + ' selected)' +
+          (dupCount ? ' · ' + dupCount + ' already saved' : '') +
+          (parsed.stats.skippedSystem ? ' · ' + parsed.stats.skippedSystem + ' system notices skipped' : '') +
+        '</div>' +
+        '<div class="small" style="margin-top:3px;color:var(--muted)">High-confidence resources are pre-selected; uncertain guidance stays unchecked for optional review. Toggling filters never changes your selections.</div>' +
         '<div class="qchips" style="margin:6px 0">' +
-          [['curated', 'All curated'], ['attachments', 'Attachments (' + parsed.stats.attachmentItems + ')'], ['guidance_scripture', 'Guidance, Links & Scripture']].map(function (m) {
-            return '<button type="button" class="chip' + (filterMode === m[0] ? ' on' : '') + '" data-cif="' + m[0] + '">' + m[1] + '</button>';
+          chipDefs.map(function (m) {
+            return '<button type="button" class="chip' + (buckets[m[0]] ? ' on' : '') + '" data-cib="' + m[0] + '" aria-pressed="' + (buckets[m[0]] ? 'true' : 'false') + '">' + m[1] + '</button>';
           }).join('') +
         '</div>' +
-        '<label class="chk" style="min-height:34px;font-size:13.5px"><input type="checkbox" id="ciHideChatter"' + (hideChatter ? ' checked' : '') + '> Hide short chatter &amp; omitted-media noise</label>' +
-        '<div class="row" style="margin:4px 0 6px;justify-content:flex-start;gap:6px">' +
+        '<label class="chk" style="min-height:32px;font-size:13px"><input type="checkbox" id="ciHideNoise"' + (hideNoise ? ' checked' : '') + '> Hide greetings, logistics &amp; chatter (' + counts.noise + ')</label>' +
+        '<div class="row" style="margin:4px 0 6px;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
           '<button type="button" class="btn xs" id="ciSelVis">Select visible</button>' +
+          '<button type="button" class="btn xs" id="ciDeselVis">Deselect visible</button>' +
           '<button type="button" class="btn xs" id="ciClrAll">Clear all</button>' +
         '</div>' +
-        '<div style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
+        '<div style="max-height:245px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
         (visible.slice(0, 80).map(function (it) {
           var dup = !!existingFps[it.fingerprint];
           var cm = BL.CATEGORY_META[it.category] || { icon: '📝' };
-          return '<label class="chk" style="min-height:34px;font-size:13px;align-items:flex-start;padding:4px 0;border-bottom:1px solid var(--line-soft)">' +
+          var meta = it.meta || {};
+          var badge = dup
+            ? '<span class="mtag">Already saved</span>'
+            : it.confidence === 'high'
+              ? '<span class="state-tag completed" style="font-size:11px">High confidence</span>'
+              : it.importKind === 'guidance_review'
+                ? '<span class="mtag">Review · optional</span>'
+                : (it.importKind === 'self_question' || it.importKind === 'self_reflection')
+                  ? '<span class="mtag">' + (it.importKind === 'self_question' ? 'Your question' : 'Your reflection') + '</span>'
+                  : '<span class="mtag">' + esc(it.matchReason || 'Optional') + '</span>';
+          var origFileLine = (it.entityType === 'attachment' && meta.attachmentName && it.title !== meta.attachmentName)
+            ? '<div class="small" style="opacity:.8">File: ' + esc(meta.attachmentName) + '</div>'
+            : '';
+          var ctxLine = (meta.context && meta.context.beforeExcerpt)
+            ? '<div class="small" style="margin-top:2px;padding-left:6px;border-left:2px solid var(--line);font-style:italic">Re: ' + esc(meta.context.beforeSender || 'earlier') + ': “' + esc(meta.context.beforeExcerpt.slice(0, 90)) + (meta.context.beforeExcerpt.length > 90 ? '…' : '') + '”</div>'
+            : '';
+          return '<label class="chk" style="min-height:34px;font-size:13px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--line-soft)">' +
             '<input type="checkbox" data-cifp="' + esc(it.fingerprint) + '"' + (selectedMap[it.fingerprint] ? ' checked' : '') + (dup ? ' disabled' : '') + '>' +
-            '<span style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title.slice(0, 80)) + '</b>' +
-              (dup ? ' <span class="mtag">Already saved</span>' : '') +
-              '<div class="small">' + esc((it.sender || it.entityType) + (it.originDate ? ' · ' + it.originDate : '')) + '</div>' +
+            '<span style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title.slice(0, 84)) + '</b> ' + badge +
+              '<div class="small">' + esc((it.sender || it.entityType) + (it.originDate ? ' · ' + it.originDate : '') + (it.matchReason ? ' · ' + it.matchReason : '')) + '</div>' +
+              origFileLine +
+              ctxLine +
             '</span>' +
           '</label>';
-        }).join('') || '<div class="small">No items match this filter.</div>') +
-        (visible.length > 80 ? '<div class="small" style="padding:6px 0">Showing first 80 of ' + visible.length + ' items (all selected items will import).</div>' : '') +
+        }).join('') || '<div class="small">No items match the currently enabled filters.</div>') +
+        (visible.length > 80 ? '<div class="small" style="padding:6px 0">Showing first 80 of ' + visible.length + ' matching items (all ' + selCount + ' selected items will import).</div>' : '') +
         '</div>' +
         '<div class="row" style="margin-top:12px"><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn p" id="ciCommitBtn"' + (selCount === 0 ? ' disabled' : '') + '>Import ' + selCount + ' selected</button></div>';
 
       f.querySelector('#ciSource').onchange = function () { curSource = this.value; recompute(); renderModal(); };
-      f.querySelector('#ciHideChatter').onchange = function () { hideChatter = this.checked; renderModal(); };
-      f.querySelectorAll('[data-cif]').forEach(function (b) {
-        b.onclick = function () { filterMode = b.dataset.cif; renderModal(); };
+      f.querySelector('#ciHideNoise').onchange = function () { hideNoise = this.checked; renderModal(); };
+      f.querySelectorAll('[data-cib]').forEach(function (b) {
+        b.onclick = function () {
+          var key = b.dataset.cib;
+          buckets[key] = !buckets[key];
+          // Strictly visibility only — never alters selectedMap!
+          renderModal();
+        };
       });
       f.querySelector('#ciSelVis').onclick = function () {
         visible.forEach(function (it) { if (!existingFps[it.fingerprint]) selectedMap[it.fingerprint] = true; });
         renderModal();
       };
+      f.querySelector('#ciDeselVis').onclick = function () {
+        visible.forEach(function (it) { delete selectedMap[it.fingerprint]; });
+        renderModal();
+      };
       f.querySelector('#ciClrAll').onclick = function () { selectedMap = {}; renderModal(); };
       f.querySelectorAll('[data-cifp]').forEach(function (chk) {
-        chk.onchange = function () { selectedMap[chk.dataset.cifp] = chk.checked; renderModal(); };
+        chk.onchange = function () {
+          if (chk.checked) selectedMap[chk.dataset.cifp] = true;
+          else delete selectedMap[chk.dataset.cifp];
+          renderModal();
+        };
       });
       f.querySelector('#ciCommitBtn').onclick = async function () {
         var chosen = parsed.items.filter(function (it) { return !!selectedMap[it.fingerprint]; }).map(function (it) {

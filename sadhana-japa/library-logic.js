@@ -239,64 +239,357 @@
     return 'application/octet-stream';
   }
 
-  function isMentorSender(sender, sourceType) {
+  function isMentorSender(sender, sourceType, opts) {
     var s = String(sender || '').toLowerCase();
-    if (s.indexOf('anjana') >= 0 || s.indexOf('raj') >= 0) return true;
-    return false;
+    var mentors = (opts && Array.isArray(opts.mentorNames) && opts.mentorNames.length)
+      ? opts.mentorNames
+      : ['anjana', 'raj'];
+    return mentors.some(function (m) {
+      var k = String(m || '').trim().toLowerCase();
+      return k && s.indexOf(k) >= 0;
+    });
   }
 
-  function categorizeItem(opts) {
-    var o = opts || {};
-    var fromMedia = inferCategoryFromName(o.filename || o.title || '', o.mimeType || '');
-    if (fromMedia) return fromMedia;
-    var url = safeHref(o.url || '');
-    if (url) {
-      if (/(youtube\.com\/watch|youtu\.be\/|vimeo\.com\/)/i.test(url)) return 'video';
-      if (/(soundcloud\.com|spotify\.com|iskcondesiretree\.com\/.*audio|audio\.iskcondesiretree)/i.test(url)) return 'audio';
-      if (/vedabase\.io\/en\/library\/(bg|sb|cc|noi|nod|iso)/i.test(url)) return 'scripture';
-      if (!o.excerpt || o.excerpt.trim() === url) return 'link';
+  function isSelfSender(sender, opts) {
+    var s = String(sender || '').trim().toLowerCase();
+    if (!s) return false;
+    var selves = ['justin', 'you', 'me'];
+    if (opts && Array.isArray(opts.selfNames)) {
+      opts.selfNames.forEach(function (n) {
+        var k = String(n || '').trim().toLowerCase();
+        if (k && selves.indexOf(k) < 0) selves.push(k);
+      });
     }
-    var refs = o.scriptureRefs || extractScriptureRefs((o.title || '') + ' ' + (o.excerpt || ''));
-    if (isMentorSender(o.sender, o.sourceType) && sanitizeText(o.excerpt || '', 500).length >= 30) {
-      return 'guidance';
-    }
-    if (refs.length > 0) return 'scripture';
-    if (url) return 'link';
-    return 'note';
+    return selves.some(function (k) {
+      return s === k || s.indexOf(k + ' ') === 0 || (k.length >= 4 && s.indexOf(k) >= 0);
+    });
   }
 
-  // ---- WhatsApp Chat Parsing (Android & iOS, multi-line, noise filtering, separate message + attachment identities) ----
+  function detectSpeakerRole(sender, opts) {
+    if (isSelfSender(sender, opts)) return 'self';
+    if (isMentorSender(sender, opts && opts.sourceType, opts)) return 'mentor';
+    return 'devotee';
+  }
+
+  // ---- WhatsApp System Notifications, Social/Logistics Noise & Devotional Signal Heuristics ----
   var SYSTEM_PATTERNS = [
     /^messages and calls are end-to-end encrypted/i,
+    /messages (?:and calls )?(?:to this (?:chat|group) )?are (?:now )?(?:secured with )?end-to-end encrypted/i,
+    /turned (?:on|off) disappearing messages/i,
+    /disappearing messages (?:were|are) turned (?:on|off)/i,
+    /new messages will disappear from this chat/i,
+    /all new messages will disappear from this chat/i,
+    /(?:updated|changed) the (?:message|disappearing message) timer/i,
+    /default message timer/i,
     /^this message was deleted/i,
     /^you deleted this message/i,
     /^null$/i,
     /^waiting for this message/i,
     /changed the subject (?:from|to)/i,
-    /changed this group's (?:icon|description|settings)/i,
-    /created group "/i,
-    /(?:added|removed|left|joined using this group's invite link)/i,
-    /^missed (?:voice|video) call/i,
-    /^your security code with .* changed/i
+    /changed the group (?:name|description|icon|settings)/i,
+    /changed this group['’]s (?:icon|description|settings)/i,
+    /created (?:this )?group/i,
+    /\b(?:added|removed)\b.+\b(?:to|from)\b/i,
+    /(?:you were added|you joined|joined using this group['’]s invite link|joined from the community|left$)/i,
+    /\bpinned a message\b/i,
+    /(?:is now an admin|you['’]re now an admin|no longer an admin)/i,
+    /^missed (?:voice|video|group) call/i,
+    /^(?:voice|video) call(?:\s*[·•-].*)?$/i,
+    /security code with .* changed/i,
+    /this chat is with a business account/i,
+    /live location shared/i,
+    /^poll:/i
   ];
+
+  var GREETING_PREFIX_RE = /^(?:(?:hare\s+k[rṛ][iṣs][h]?[nṇ]a|haribol|hari\s+bol|pamho|please accept my humble obeisances|dandavat\s+pranams?|all glories to [sś]r[iī]la prabhup[aā]da|jaya\s+[sś]r[iī]la prabhup[aā]da|radhe\s+radhe|jai\s+radhe|hi|hey|hello|good\s+(?:morning|afternoon|evening|night)|namaste|dear)\b[\s,!.:;🙏😊❤️🌸✨-]*|(?:prabhu(?:ji)?|mataji|everyone|all|justin|anjana|raj)\b[\s,!.:;🙏😊❤️🌸✨-]*)+/i;
 
   var CHATTER_PATTERNS = [
-    /^(?:ok|okay|k|kk|yes|yeah|yep|yup|no|nope|sure|thanks|thank you|thx|ty|np|welcome|great|nice|good|awesome|alright|got it|sounds good|see you|on my way|omw|lol|haha|hehe)[.!?🙏😊👍❤️🌸✨\s]*$/i,
-    /^(?:hare krishna|haribol|hari bol|jaya|jai|prabhu|mataji|pamho|dandavat pranams?|all glories to srila prabhupada)[.!?🙏😊👍❤️🌸✨\s]*$/i,
-    /^[\p{Emoji}\s.,!?]+$/u
+    /^(?:ok|okay|k|kk|yes|yeah|yep|yup|no|nope|sure|thanks|thank you|thank you so much|thanks a lot|thx|ty|np|no problem|you['’]re welcome|welcome|great|nice|good|awesome|wonderful|alright|all right|got it|sounds good|sounds great|will do|see you|see you soon|see you there|on my way|omw|lol|haha|hehe|agreed|makes sense|totally|absolutely|perfect|cool)[.!?🙏😊👍❤️🌸✨\s]*$/i,
+    /^(?:hare krishna|haribol|hari bol|jaya|jai|prabhu|mataji|pamho|dandavat pranams?|all glories to srila prabhupada|jaya srila prabhupada)[.!?🙏😊👍❤️🌸✨\s]*$/i,
+    /^(?:hope you(?: and your family)? are doing well|how are you(?: doing)?|happy birthday|happy anniversary|safe travels|have a (?:great|good|wonderful|blessed) (?:day|week|weekend|evening|night)|good (?:morning|afternoon|evening|night)|nice (?:seeing|talking to) you|take care|get well soon|feel better soon)[.!?🙏😊👍❤️🌸✨\s]*$/i,
+    /^[\p{Emoji}\s.,!?-]+$/u
   ];
 
+  var LOGISTICS_PATTERNS = [
+    /\b(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|maps\.app\.goo\.gl|maps\.google\.com|goo\.gl\/maps|calendly\.com)\b/i,
+    /\b(?:meeting id|passcode|zoom link|join (?:the |our )?(?:zoom|call|meeting)|dial in)\b/i,
+    /\b(?:missed your call|call you back|give you a call|can we call|free to talk|running (?:\d+\s*min\w*\s*)?late|on my way|omw|stuck in traffic|be there in \d+)\b/i,
+    /\b(?:are we still (?:on|meeting)|what time (?:are we|do we|does it|works)|can we reschedule|let me know what time|see you (?:at|on|tomorrow|tonight|sunday|saturday|monday|tuesday|wednesday|thursday|friday))\b/i,
+    /\b(?:parking|address is|gate code|front door|potluck|what should i bring|rsvp|text me when you)\b/i
+  ];
+
+  var LOGISTICS_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|maps\.google\.com|maps\.app\.goo\.gl|goo\.gl\/maps|calendar\.google\.com|calendly\.com|venmo\.com|paypal\.me)\b/i;
+  var SCRIPTURE_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:vedabase\.io|vanisource\.org|prabhupadavani\.org|prabhupadabooks\.com|gitabase\.com)\b/i;
+
+  // Substantive devotional concepts (deliberately excludes bare greeting words like "hare krishna", "prabhu", "mataji", "haribol")
+  var DEVOTIONAL_TERMS = [
+    /\b(?:k[rṛ][iṣs][h]?[nṇ]a|krsna|radha|r[aā]dh[aā]|radharani|caitanya|chaitanya|nityananda|gauranga|govinda|madhava|narayana|vishnu|nrsimha|narasimha|balarama|jagannatha)\b/i,
+    /\b(?:prabhup[aā]da|bhaktivedanta|acharya|[aā]c[aā]rya|goswami|gosvami|guru|gurudeva|parampar[aā]|d[iī]k[sṣ][aā]|[sś]ik[sṣ][aā]|disciple|initiation)\b/i,
+    /\b(?:japa|rounds|beads|mala|m[aā]l[aā]|chant(?:ing)?|holy name|mah[aā]mantra|panca-tattva|pañca-tattva|harin[aā]ma|k[iī]rtan(?:a)?)\b/i,
+    /\b(?:s[aā]dhana|bhakti|devotional service|sev[aā]|satsang(?:a)?|association of devotees|vai[sṣ][nṇ]ava|vaishnava)\b/i,
+    /\b(?:bhagavad[- ]?g[iī]t[aā]|bh[aā]gavatam|carit[aā]m[rṛ]ta|nectar of (?:devotion|instruction)|upade[sś][aā]m[rṛ]ta|[iī][sś]opani[sṣ]ad|purport|[sś]loka|verse|scripture|[sś][aā]stra|vedic)\b/i,
+    /\b(?:ek[aā]da[sś][iī]|tulas[iī]|pras[aā]dam|pras[aā]da|mangala[- ]?[aā]rati|[aā]rati|altar|deity|deities|temple|darsana|darshan|sankalpa)\b/i,
+    /\b(?:surrender|humility|humble|tolerance|detachment|m[aā]y[aā]|material nature|three modes|sattva|karma|dharma|atma|[aā]tm[aā]|soul|supersoul|param[aā]tm[aā]|offense|apar[aā]dha|regulative principles|mercy|lotus feet|consciousness)\b/i
+  ];
+
+  var ADVICE_SIGNALS = [
+    /\b(?:try to|try not to|remember to|focus on|don['’]t worry|do not worry|don['’]t feel guilty|don['’]t rush|be gentle|be patient|take it step by step|start with|start small)\b/i,
+    /\b(?:it helps to|what helps is|make sure to|make it a habit|avoid|practice|meditate on|reflect on|contemplate|take shelter|offer it to|pray to|depend on)\b/i,
+    /\b(?:the key is|the point is|the essence is|the goal is|most important(?:ly)?|keep in mind|my advice|i recommend|i suggest|would recommend|would suggest|encourag(?:e|ing) you)\b/i,
+    /\b(?:prabhup[aā]da (?:says|explains|writes|teaches|emphasizes)|(?:g[iī]t[aā]|krishna|krsna|scripture|[sś][aā]stra) (?:says|explains|teaches|reminds)|this verse (?:explains|teaches|shows|means)|we learn (?:from|that))\b/i,
+    /\b(?:when you chant|during japa|before chanting|for your (?:japa|sadhana|rounds|practice|study)|in krishna consciousness|in devotional service|chant attentively|hear carefully|read daily)\b/i
+  ];
+
+  var QUESTION_START_RE = /^(?:how (?:do|should|can|would) (?:i|we)|should (?:i|we)|can (?:you|i|we)|could you|would you|what (?:does|is|are|should)|why (?:does|do|is)|is it (?:okay|ok|better|important)|quick question|my question|i have a question|i was wondering|wondering if|struggling with|having trouble with)\b/i;
+
+  function cleanMessageBody(raw) {
+    var s = sanitizeText(raw, 2500);
+    // Strip WhatsApp edited suffix cleanly without dropping message
+    s = s.replace(/\s*<This message was edited>\s*$/i, '').trim();
+    return s;
+  }
+
+  function stripLeadingGreeting(text) {
+    var s = String(text || '').trim();
+    // Strip up to 2 leading greeting clauses so we judge the real substance
+    for (var i = 0; i < 2; i++) {
+      var next = s.replace(GREETING_PREFIX_RE, '').trim();
+      if (next === s) break;
+      s = next;
+    }
+    return s;
+  }
+
   function isSystemMessage(text) {
-    var t = sanitizeText(text, 300);
+    var t = sanitizeText(String(text || '').replace(/[\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, ''), 400);
     if (!t) return true;
     return SYSTEM_PATTERNS.some(function (re) { return re.test(t); });
   }
 
+  function countMatches(text, patterns) {
+    var n = 0;
+    for (var i = 0; i < patterns.length; i++) {
+      if (patterns[i].test(text)) n++;
+    }
+    return n;
+  }
+
   function isLowValueChatter(text, hasAttachment, urls, refs) {
-    if (hasAttachment || (urls && urls.length) || (refs && refs.length)) return false;
-    var t = sanitizeText(text, 400);
-    if (!t || t.length < 18) return true;
-    return CHATTER_PATTERNS.some(function (re) { return re.test(t); });
+    if (hasAttachment || (refs && refs.length)) return false;
+    var resUrls = (urls || []).filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
+    if (resUrls.length > 0) return false;
+    var full = cleanMessageBody(text);
+    if (!full) return true;
+    var core = stripLeadingGreeting(full);
+    if (!core || core.length < 18) return true;
+    if (CHATTER_PATTERNS.some(function (re) { return re.test(full) || re.test(core); })) return true;
+    var devHits = countMatches(core, DEVOTIONAL_TERMS);
+    var advHits = countMatches(core, ADVICE_SIGNALS);
+    if (devHits === 0 && advHits === 0 && LOGISTICS_PATTERNS.some(function (re) { return re.test(full); })) return true;
+    return false;
+  }
+
+  // Deterministic local classifier: never assigns guidance solely from sender!
+  function classifyMessage(opts) {
+    var o = opts || {};
+    var full = cleanMessageBody(o.excerpt || o.text || '');
+    var core = stripLeadingGreeting(full);
+    var urls = Array.isArray(o.urls) ? o.urls : extractUrls(full);
+    var resourceUrls = urls.filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
+    var logisticsUrls = urls.filter(function (u) { return LOGISTICS_URL_RE.test(u); });
+    var refs = Array.isArray(o.scriptureRefs) ? o.scriptureRefs : extractScriptureRefs((o.title || '') + ' ' + full);
+    var role = o.speakerRole || detectSpeakerRole(o.sender, o);
+    var repliedToQuestion = !!o.repliedToQuestion;
+
+    // 1. Media filename / MIME always takes precedence
+    var fromMedia = inferCategoryFromName(o.filename || o.title || '', o.mimeType || '');
+    if (fromMedia) {
+      return {
+        category: fromMedia,
+        confidence: 'high',
+        autoSelect: true,
+        lowValue: false,
+        kind: 'attachment',
+        speakerRole: role,
+        reason: 'Media attachment'
+      };
+    }
+
+    // 2. System notification guard
+    if (isSystemMessage(full)) {
+      return {
+        category: 'note',
+        confidence: 'low',
+        autoSelect: false,
+        lowValue: true,
+        kind: 'system',
+        speakerRole: role,
+        reason: 'WhatsApp system notice'
+      };
+    }
+
+    var devHits = countMatches(core, DEVOTIONAL_TERMS);
+    var advHits = countMatches(core, ADVICE_SIGNALS);
+    var isLogi = (logisticsUrls.length > 0 && resourceUrls.length === 0) || LOGISTICS_PATTERNS.some(function (re) { return re.test(full); });
+    var endsQ = /\?\s*$/.test(core);
+    var startsQ = QUESTION_START_RE.test(core);
+    var isQuestion = (startsQ || endsQ) && !(advHits >= 2 && core.length >= 130);
+    var hasScriptureUrl = resourceUrls.some(function (u) { return SCRIPTURE_URL_RE.test(u); });
+
+    // 3. Explicit Scripture references or Vedabase links
+    if (refs.length > 0 || hasScriptureUrl) {
+      if (role === 'self' && isQuestion && core.length < 140 && !hasScriptureUrl) {
+        return {
+          category: 'scripture',
+          confidence: 'review',
+          autoSelect: false,
+          lowValue: false,
+          kind: 'self_question',
+          speakerRole: role,
+          reason: 'Your scripture question (' + refs[0] + ') · optional review'
+        };
+      }
+      return {
+        category: 'scripture',
+        confidence: 'high',
+        autoSelect: true,
+        lowValue: false,
+        kind: 'scripture',
+        speakerRole: role,
+        reason: refs.length ? ('Scripture: ' + refs.slice(0, 2).join(', ')) : 'Scripture link'
+      };
+    }
+
+    // 4. Shared devotional / study resource links (non-logistics)
+    if (resourceUrls.length > 0) {
+      var u0 = resourceUrls[0];
+      var linkCat = 'link';
+      if (/(youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts|vimeo\.com\/)/i.test(u0)) linkCat = 'video';
+      else if (/(soundcloud\.com|spotify\.com|iskcondesiretree\.com\/.*audio|audio\.iskcondesiretree)/i.test(u0)) linkCat = 'audio';
+      return {
+        category: linkCat,
+        confidence: 'high',
+        autoSelect: true,
+        lowValue: false,
+        kind: 'link',
+        speakerRole: role,
+        reason: linkCat === 'video' ? 'Shared video link' : linkCat === 'audio' ? 'Shared audio link' : 'Shared resource link'
+      };
+    }
+
+    // 5. Pure greetings, acknowledgments, emoji-only, or pure logistics
+    var isChatter = !core || core.length < 18 || CHATTER_PATTERNS.some(function (re) { return re.test(full) || re.test(core); });
+    if (isChatter || (isLogi && devHits < 2 && advHits === 0)) {
+      return {
+        category: 'note',
+        confidence: 'low',
+        autoSelect: false,
+        lowValue: true,
+        kind: 'chatter',
+        speakerRole: role,
+        reason: isLogi ? 'Scheduling / logistics' : 'Greeting or short acknowledgment'
+      };
+    }
+
+    // 6. User's own questions & reflections — NEVER misclassified as mentor guidance!
+    if (role === 'self') {
+      if (isQuestion && (devHits >= 1 || advHits >= 1 || core.length >= 45)) {
+        return {
+          category: 'note',
+          confidence: 'review',
+          autoSelect: false,
+          lowValue: false,
+          kind: 'self_question',
+          speakerRole: role,
+          reason: 'Your question · optional review'
+        };
+      }
+      if (devHits >= 2 || (devHits >= 1 && core.length >= 65)) {
+        return {
+          category: 'note',
+          confidence: 'review',
+          autoSelect: false,
+          lowValue: false,
+          kind: 'self_reflection',
+          speakerRole: role,
+          reason: 'Your reflection · optional review'
+        };
+      }
+      return {
+        category: 'note',
+        confidence: 'low',
+        autoSelect: false,
+        lowValue: true,
+        kind: 'chatter',
+        speakerRole: role,
+        reason: 'Ordinary message'
+      };
+    }
+
+    // 7. Mentor / Devotee messages: NEVER classify as guidance solely because sender is a mentor!
+    if (isQuestion && devHits < 2 && advHits === 0) {
+      return {
+        category: 'note',
+        confidence: 'low',
+        autoSelect: false,
+        lowValue: true,
+        kind: 'chatter',
+        speakerRole: role,
+        reason: 'Casual question / check-in'
+      };
+    }
+
+    // High-confidence devotional teaching or practical spiritual advice
+    var highGuidance =
+      (devHits >= 2 && (advHits >= 1 || core.length >= 100 || repliedToQuestion)) ||
+      (devHits >= 1 && advHits >= 1 && core.length >= 55) ||
+      (devHits >= 1 && core.length >= 180 && !isLogi) ||
+      (advHits >= 2 && repliedToQuestion && core.length >= 60 && !isLogi);
+
+    if (highGuidance) {
+      return {
+        category: 'guidance',
+        confidence: 'high',
+        autoSelect: true,
+        lowValue: false,
+        kind: 'guidance_high',
+        speakerRole: role,
+        reason: repliedToQuestion ? 'Spiritual guidance (reply to question)' : 'Devotional teaching / practical advice'
+      };
+    }
+
+    // Potential guidance requiring user review (left UNSELECTED by default)
+    var potentialGuidance =
+      (devHits >= 1 && core.length >= 30 && !isLogi) ||
+      (advHits >= 1 && core.length >= 45 && !isLogi) ||
+      (repliedToQuestion && core.length >= 35 && !isLogi && (devHits >= 1 || advHits >= 1 || role === 'mentor'));
+
+    if (potentialGuidance) {
+      return {
+        category: 'guidance',
+        confidence: 'review',
+        autoSelect: false,
+        lowValue: false,
+        kind: 'guidance_review',
+        speakerRole: role,
+        reason: 'Potential guidance · review'
+      };
+    }
+
+    // Ordinary social conversation (even if sent by Anjana or Raj!)
+    return {
+      category: 'note',
+      confidence: 'low',
+      autoSelect: false,
+      lowValue: true,
+      kind: 'chatter',
+      speakerRole: role,
+      reason: 'Ordinary conversation'
+    };
+  }
+
+  function categorizeItem(opts) {
+    return classifyMessage(opts).category;
   }
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
@@ -325,8 +618,8 @@
   }
 
   function detectAttachmentInText(body) {
-    var clean = sanitizeText(body, 2500);
-    if (/^<media omitted>$/i.test(clean) || /^image omitted$/i.test(clean) || /^audio omitted$/i.test(clean) || /^video omitted$/i.test(clean) || /^document omitted$/i.test(clean)) {
+    var clean = cleanMessageBody(body);
+    if (/^<media omitted>$/i.test(clean) || /^image omitted$/i.test(clean) || /^audio omitted$/i.test(clean) || /^video omitted$/i.test(clean) || /^document omitted$/i.test(clean) || /^sticker omitted$/i.test(clean) || /^gif omitted$/i.test(clean)) {
       return { omitted: true, filename: '', caption: '' };
     }
     // Android: "IMG-20260412-WA0001.jpg (file attached)" (optionally followed by newline + caption)
@@ -340,6 +633,39 @@
       return { omitted: false, filename: basenameOf(m2[1]), caption: sanitizeText(m2[2] || '', 1500) };
     }
     return null;
+  }
+
+  function isGenericMediaFilename(name) {
+    var b = basenameOf(name || '');
+    return /^(?:img|vid|aud|ptt|doc|stk|wa|pxl|dji|mov)[-_]?\d/i.test(b) ||
+      /^\d{5,}[-_](?:audio|video|photo|image|document|ptt)/i.test(b) ||
+      /^[0-9a-f]{16,}\.[a-z0-9]{2,5}$/i.test(b);
+  }
+
+  function cleanTitleSnippet(text, maxLen) {
+    var s = stripLeadingGreeting(cleanMessageBody(text)).split('\n')[0].trim();
+    if (!s) s = cleanMessageBody(text).split('\n')[0].trim();
+    // Avoid using a raw URL alone as title
+    if (/^https?:\/\/\S+$/i.test(s)) return '';
+    var cap = maxLen || 88;
+    return s.length > cap ? (s.slice(0, cap - 1) + '…') : s;
+  }
+
+  function buildAttachmentTitle(filename, caption, accompanyingText, cat, sender) {
+    var capClean = caption ? cleanTitleSnippet(caption, 84) : '';
+    if (capClean && capClean.length >= 6 && !CHATTER_PATTERNS.some(function (re) { return re.test(capClean); })) {
+      return capClean;
+    }
+    var accClean = accompanyingText ? cleanTitleSnippet(accompanyingText, 84) : '';
+    if (accClean && accClean.length >= 8 && !CHATTER_PATTERNS.some(function (re) { return re.test(accClean); })) {
+      return accClean;
+    }
+    var base = basenameOf(filename || '');
+    if (base && !isGenericMediaFilename(base)) {
+      return base.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    var catLabel = (CATEGORY_META[cat] && CATEGORY_META[cat].label) || 'Media';
+    return (sender ? (catLabel + ' from ' + sender + ' · ') : '') + (base || catLabel);
   }
 
   function parseWhatsAppChat(text, opts) {
@@ -358,97 +684,191 @@
       if (base && !entryByBase[base]) entryByBase[base] = ent;
     });
 
-    // Normalize line endings and strip directional marks
-    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
-    // Android: "12/30/26, 5:14 PM - Sender: message" | iOS: "[12/30/26, 5:14:00 PM] Sender: message"
-    var androidRe = /^[\u200E\u200F]*(\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[\u202F\s]*(AM|PM|am|pm)?\s*[-–]\s*([^:]+?):\s(.*)$/;
-    var iosRe = /^[\u200E\u200F]*\[(\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[\u202F\s]*(AM|PM|am|pm)?\]\s*([^:]+?):\s(.*)$/;
-    var sysLineRe = /^[\u200E\u200F]*(?:\[)?(\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[\u202F\s]*(AM|PM|am|pm)?(?:\]|\s*[-–])\s+/;
+    // Normalize line endings and strip BOM / directional marks
+    var lines = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+    // Match timestamp header FIRST so colon-containing system notices never masquerade as "Sender: body"
+    var androidHdrRe = /^[\u200E\u200F]*(\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[\u202F\s]*(AM|PM|am|pm)?\s*[-–]\s*(.*)$/;
+    var iosHdrRe = /^[\u200E\u200F]*\[(\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?)\s*[\u202F\s]*(AM|PM|am|pm)?\]\s*(.*)$/;
+    var senderSplitRe = /^([^:\n]{1,70}?):\s([\s\S]*)$/;
 
     var rawMsgs = [];
     var cur = null;
     var sysLineCount = 0;
+
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
-      var m = androidRe.exec(line) || iosRe.exec(line);
-      if (m) {
-        if (cur) rawMsgs.push(cur);
-        cur = { datePart: m[1], timePart: m[2], ampm: m[3] || '', sender: sanitizeText(m[4], 80), body: m[5] };
-      } else if (sysLineRe.test(line)) {
+      var hm = androidHdrRe.exec(line) || iosHdrRe.exec(line);
+      if (hm) {
         if (cur) { rawMsgs.push(cur); cur = null; }
-        sysLineCount++;
+        var rest = String(hm[4] || '').replace(/^[\u200E\u200F]+/, '');
+        if (isSystemMessage(rest)) {
+          sysLineCount++;
+          continue;
+        }
+        var sm = senderSplitRe.exec(rest);
+        if (!sm) {
+          sysLineCount++;
+          continue;
+        }
+        cur = {
+          datePart: hm[1],
+          timePart: hm[2],
+          ampm: hm[3] || '',
+          sender: sanitizeText(sm[1], 80),
+          body: sm[2]
+        };
       } else if (cur) {
         cur.body += '\n' + line;
       }
     }
     if (cur) rawMsgs.push(cur);
 
-    var items = [];
-    var stats = { totalMessages: rawMsgs.length, skippedSystem: sysLineCount, lowValueChatter: 0, attachmentItems: 0, messageItems: 0, omittedMedia: 0 };
-
-    rawMsgs.forEach(function (rm) {
-      var body = sanitizeText(rm.body, 2500);
-      if (isSystemMessage(body)) { stats.skippedSystem++; return; }
+    // Pre-pass: parse timestamps, clean bodies, detect attachments & roles for context lookback / attachment caption linking
+    var enriched = [];
+    for (var j = 0; j < rawMsgs.length; j++) {
+      var rm = rawMsgs[j];
+      var body = cleanMessageBody(rm.body);
+      if (isSystemMessage(body)) { sysLineCount++; continue; }
       var tsInfo = parseChatTimestamp(rm.datePart, rm.timePart, rm.ampm);
       var att = detectAttachmentInText(body);
       var urls = extractUrls(body);
       var refs = extractScriptureRefs(body);
+      var role = detectSpeakerRole(rm.sender, o);
+      enriched.push({
+        sender: rm.sender,
+        speakerRole: role,
+        body: body,
+        originDate: tsInfo.originDate,
+        originTimestamp: tsInfo.originTimestamp,
+        att: att,
+        urls: urls,
+        refs: refs,
+        isQuestion: !att && (QUESTION_START_RE.test(stripLeadingGreeting(body)) || /\?\s*$/.test(stripLeadingGreeting(body)))
+      });
+    }
 
-      if (att) {
-        if (att.omitted) {
+    var items = [];
+    var stats = {
+      totalMessages: enriched.length,
+      skippedSystem: sysLineCount,
+      lowValueChatter: 0,
+      attachmentItems: 0,
+      messageItems: 0,
+      omittedMedia: 0,
+      highConfidence: 0,
+      reviewGuidance: 0,
+      selfItems: 0
+    };
+
+    var ADJACENT_MS = 5 * 60 * 1000; // 5 minutes for accompanying attachment caption/message
+    var CONTEXT_MS = 24 * 60 * 60 * 1000; // 24 hours for conversational Q&A context
+
+    function findAccompanyingText(idx) {
+      var me = enriched[idx];
+      var best = '';
+      var candidates = [idx + 1, idx - 1];
+      for (var c = 0; c < candidates.length; c++) {
+        var nb = enriched[candidates[c]];
+        if (!nb || nb.att || nb.sender !== me.sender) continue;
+        var dt = Math.abs((nb.originTimestamp || 0) - (me.originTimestamp || 0));
+        if (me.originTimestamp && nb.originTimestamp && dt > ADJACENT_MS) continue;
+        var core = stripLeadingGreeting(nb.body);
+        if (!core || core.length < 8) continue;
+        if (CHATTER_PATTERNS.some(function (re) { return re.test(nb.body) || re.test(core); })) continue;
+        if (LOGISTICS_PATTERNS.some(function (re) { return re.test(nb.body); }) && countMatches(core, DEVOTIONAL_TERMS) === 0) continue;
+        best = nb.body;
+        break;
+      }
+      return best;
+    }
+
+    function findContextBefore(idx) {
+      var me = enriched[idx];
+      for (var k = idx - 1; k >= Math.max(0, idx - 3); k--) {
+        var prev = enriched[k];
+        if (!prev || prev.att || prev.sender === me.sender) continue;
+        var dt = (me.originTimestamp || 0) - (prev.originTimestamp || 0);
+        if (me.originTimestamp && prev.originTimestamp && (dt < 0 || dt > CONTEXT_MS)) break;
+        var prevCore = stripLeadingGreeting(prev.body);
+        if (!prevCore || prevCore.length < 15) continue;
+        if (CHATTER_PATTERNS.some(function (re) { return re.test(prev.body) || re.test(prevCore); })) continue;
+        return {
+          beforeSender: prev.sender,
+          beforeRole: prev.speakerRole,
+          beforeDate: prev.originDate,
+          beforeExcerpt: prev.body.slice(0, 280),
+          wasQuestion: prev.isQuestion || prev.speakerRole === 'self'
+        };
+      }
+      return null;
+    }
+
+    for (var idx = 0; idx < enriched.length; idx++) {
+      var em = enriched[idx];
+
+      if (em.att) {
+        if (em.att.omitted) {
           stats.omittedMedia++;
           var omFp = fingerprintAttachment({
             sourceType: sourceType,
-            attachmentName: 'omitted_' + tsInfo.originDate + '_' + tsInfo.originTimestamp + '_' + rm.sender,
+            attachmentName: 'omitted_' + em.originDate + '_' + em.originTimestamp + '_' + em.sender,
             sizeBytes: 0
           });
           items.push({
             fingerprint: omFp,
             entityType: 'attachment',
-            title: 'Unlinked media from ' + (rm.sender || sourceLabel) + (tsInfo.originDate ? ' (' + tsInfo.originDate + ')' : ''),
+            title: 'Unlinked media from ' + (em.sender || sourceLabel) + (em.originDate ? ' (' + em.originDate + ')' : ''),
             category: 'note',
             sourceType: sourceType,
             sourceLabel: sourceLabel,
-            sender: rm.sender,
-            originDate: tsInfo.originDate,
-            originTimestamp: tsInfo.originTimestamp,
-            excerpt: body,
+            sender: em.sender,
+            originDate: em.originDate,
+            originTimestamp: em.originTimestamp,
+            excerpt: em.body,
             url: '',
-            scriptureRefs: refs,
+            scriptureRefs: em.refs,
             tags: ['media-omitted'],
             storageStatus: 'import_incomplete',
             status: 'inbox',
             favorite: false,
             notes: '',
             lowValue: true,
+            confidence: 'low',
+            autoSelect: false,
+            importKind: 'omitted',
+            matchReason: 'Media omitted in text export',
             meta: { omitted: true }
           });
           stats.attachmentItems++;
-          return;
+          continue;
         }
 
-        // Real named attachment -> separate attachment entity!
-        var baseLow = att.filename.toLowerCase();
+        // Real named attachment -> keep EXACT existing fingerprintAttachment formula for 100% dedupe preservation!
+        var baseLow = em.att.filename.toLowerCase();
         var zEnt = entryByBase[baseLow] || null;
         if (zEnt) matchedEntryPaths[zEnt.path] = true;
-        var entryPath = zEnt ? sanitizePath(zEnt.path) : att.filename;
+        var entryPath = zEnt ? sanitizePath(zEnt.path) : em.att.filename;
         var sizeBytes = zEnt ? (zEnt.uncompressedSize || 0) : 0;
-        var cat = inferCategoryFromName(att.filename, '') || 'note';
+        var cat = inferCategoryFromName(em.att.filename, '') || 'note';
         var attFp = fingerprintAttachment({
           archiveFileId: archiveFileId,
           sourceType: sourceType,
           entryPath: entryPath,
-          attachmentName: att.filename,
+          attachmentName: em.att.filename,
           sizeBytes: sizeBytes
         });
-        var attRefs = extractScriptureRefs(att.filename + ' ' + att.caption);
-        var attUrls = extractUrls(att.caption);
+        var accText = em.att.caption ? '' : findAccompanyingText(idx);
+        var attContextText = em.att.caption || accText || '';
+        var attRefs = extractScriptureRefs(em.att.filename + ' ' + attContextText);
+        var attUrls = extractUrls(em.att.caption);
+        var niceAttTitle = buildAttachmentTitle(em.att.filename, em.att.caption, accText, cat, em.sender);
         var attMeta = {
-          attachmentName: att.filename,
+          attachmentName: em.att.filename,
           attachmentPath: entryPath,
-          mimeType: inferMimeFromName(att.filename),
+          mimeType: inferMimeFromName(em.att.filename),
           sizeBytes: sizeBytes
         };
+        if (accText) attMeta.accompanyingText = accText.slice(0, 300);
         if (zEnt) {
           attMeta.archive = {
             fileId: archiveFileId,
@@ -461,17 +881,19 @@
             crc32: zEnt.crc32
           };
         }
+        var attHigh = !!zEnt;
+        if (attHigh) stats.highConfidence++;
         items.push({
           fingerprint: attFp,
           entityType: 'attachment',
-          title: att.filename,
+          title: niceAttTitle,
           category: cat,
           sourceType: sourceType,
           sourceLabel: sourceLabel,
-          sender: rm.sender,
-          originDate: tsInfo.originDate,
-          originTimestamp: tsInfo.originTimestamp,
-          excerpt: att.caption || ('Shared by ' + (rm.sender || sourceLabel)),
+          sender: em.sender,
+          originDate: em.originDate,
+          originTimestamp: em.originTimestamp,
+          excerpt: em.att.caption || accText || ('Shared by ' + (em.sender || sourceLabel)),
           url: attUrls[0] || '',
           scriptureRefs: attRefs,
           tags: [cat],
@@ -480,82 +902,151 @@
           favorite: false,
           notes: '',
           lowValue: false,
+          confidence: attHigh ? 'high' : 'review',
+          autoSelect: attHigh,
+          importKind: 'attachment',
+          matchReason: zEnt ? 'Attachment indexed in archive' : 'Attachment referenced in chat',
           meta: attMeta
         });
         stats.attachmentItems++;
 
-        // If the attachment also has a substantial caption/teaching, emit a separate linked message record
-        if (att.caption && !isLowValueChatter(att.caption, false, attUrls, attRefs)) {
-          var capMsgFp = fingerprintMessage({
+        // If the attachment caption itself is substantial scripture/link/guidance, emit linked message record
+        if (em.att.caption) {
+          var capCls = classifyMessage({
+            sender: em.sender,
+            speakerRole: em.speakerRole,
             sourceType: sourceType,
-            sender: rm.sender,
-            originDate: tsInfo.originDate,
-            originTimestamp: tsInfo.originTimestamp,
-            text: att.caption
-          });
-          var capCat = categorizeItem({ sender: rm.sender, sourceType: sourceType, excerpt: att.caption, url: attUrls[0] || '', scriptureRefs: attRefs });
-          items.push({
-            fingerprint: capMsgFp,
-            entityType: 'message',
-            title: att.caption.split('\n')[0].slice(0, 90),
-            category: capCat,
-            sourceType: sourceType,
-            sourceLabel: sourceLabel,
-            sender: rm.sender,
-            originDate: tsInfo.originDate,
-            originTimestamp: tsInfo.originTimestamp,
-            excerpt: att.caption,
-            url: attUrls[0] || '',
+            excerpt: em.att.caption,
+            urls: attUrls,
             scriptureRefs: attRefs,
-            tags: [capCat],
-            storageStatus: 'archived_verified',
-            status: 'saved',
-            favorite: false,
-            notes: '',
-            lowValue: false,
-            meta: { linkedAttachmentKey: attFp, attachmentName: att.filename, attachmentPath: entryPath }
+            selfNames: o.selfNames,
+            mentorNames: o.mentorNames
           });
-          stats.messageItems++;
+          if (!capCls.lowValue && capCls.confidence !== 'low') {
+            var capMsgFp = fingerprintMessage({
+              sourceType: sourceType,
+              sender: em.sender,
+              originDate: em.originDate,
+              originTimestamp: em.originTimestamp,
+              text: em.att.caption
+            });
+            if (capCls.confidence === 'high') stats.highConfidence++;
+            else if (capCls.kind === 'guidance_review') stats.reviewGuidance++;
+            items.push({
+              fingerprint: capMsgFp,
+              entityType: 'message',
+              title: cleanTitleSnippet(em.att.caption, 90) || em.att.caption.split('\n')[0].slice(0, 90),
+              category: capCls.category,
+              sourceType: sourceType,
+              sourceLabel: sourceLabel,
+              sender: em.sender,
+              originDate: em.originDate,
+              originTimestamp: em.originTimestamp,
+              excerpt: em.att.caption,
+              url: attUrls[0] || '',
+              scriptureRefs: attRefs,
+              tags: [capCls.category],
+              storageStatus: 'archived_verified',
+              status: capCls.confidence === 'high' ? 'saved' : 'inbox',
+              favorite: false,
+              notes: '',
+              lowValue: false,
+              confidence: capCls.confidence,
+              autoSelect: capCls.autoSelect,
+              importKind: capCls.kind,
+              matchReason: capCls.reason,
+              meta: {
+                linkedAttachmentKey: attFp,
+                attachmentName: em.att.filename,
+                attachmentPath: entryPath,
+                classification: { confidence: capCls.confidence, kind: capCls.kind, reason: capCls.reason, speakerRole: capCls.speakerRole }
+              }
+            });
+            stats.messageItems++;
+          }
         }
-        return;
+        continue;
       }
 
-      // Plain text message (may include links, scripture references, mentor guidance, or reflection)
-      var lowVal = isLowValueChatter(body, false, urls, refs);
-      if (lowVal) stats.lowValueChatter++;
-      var msgCat = categorizeItem({ sender: rm.sender, sourceType: sourceType, excerpt: body, url: urls[0] || '', scriptureRefs: refs });
+      // Plain text message -> deterministic local classifier + conversational context preservation
+      var prevCtx = findContextBefore(idx);
+      var cls = classifyMessage({
+        sender: em.sender,
+        speakerRole: em.speakerRole,
+        sourceType: sourceType,
+        excerpt: em.body,
+        urls: em.urls,
+        scriptureRefs: em.refs,
+        repliedToQuestion: !!(prevCtx && prevCtx.wasQuestion),
+        selfNames: o.selfNames,
+        mentorNames: o.mentorNames
+      });
+
+      if (cls.lowValue) stats.lowValueChatter++;
+      if (cls.confidence === 'high') stats.highConfidence++;
+      if (cls.kind === 'guidance_review') stats.reviewGuidance++;
+      if (cls.kind === 'self_question' || cls.kind === 'self_reflection') stats.selfItems++;
+
       var msgFp = fingerprintMessage({
         sourceType: sourceType,
-        sender: rm.sender,
-        originDate: tsInfo.originDate,
-        originTimestamp: tsInfo.originTimestamp,
-        text: body
+        sender: em.sender,
+        originDate: em.originDate,
+        originTimestamp: em.originTimestamp,
+        text: em.body
       });
-      var firstLine = body.split('\n')[0].trim();
-      var title = firstLine.length > 95 ? (firstLine.slice(0, 92) + '…') : (firstLine || (rm.sender + ' note'));
+      var firstLine = em.body.split('\n')[0].trim();
+      var title = firstLine.length > 95 ? (firstLine.slice(0, 92) + '…') : (firstLine || (em.sender + ' note'));
+      var resUrls = em.urls.filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
+      var msgTags = [cls.category];
+      if (cls.kind === 'self_question') msgTags.push('my-question');
+      if (cls.kind === 'self_reflection') msgTags.push('my-reflection');
+      if (cls.kind === 'guidance_review') msgTags.push('review-guidance');
+
+      var msgMeta = {
+        urls: resUrls.slice(0, 5),
+        classification: {
+          confidence: cls.confidence,
+          kind: cls.kind,
+          reason: cls.reason,
+          speakerRole: cls.speakerRole
+        }
+      };
+      // Preserve surrounding conversational context for mentor guidance so advice stays understandable
+      if ((cls.kind === 'guidance_high' || cls.kind === 'guidance_review') && prevCtx) {
+        msgMeta.context = {
+          beforeSender: prevCtx.beforeSender,
+          beforeDate: prevCtx.beforeDate,
+          beforeExcerpt: prevCtx.beforeExcerpt
+        };
+      }
+
       items.push({
         fingerprint: msgFp,
         entityType: 'message',
         title: title,
-        category: msgCat,
+        category: cls.category,
         sourceType: sourceType,
         sourceLabel: sourceLabel,
-        sender: rm.sender,
-        originDate: tsInfo.originDate,
-        originTimestamp: tsInfo.originTimestamp,
-        excerpt: body,
-        url: urls[0] || '',
-        scriptureRefs: refs,
-        tags: [msgCat],
+        sender: em.sender,
+        originDate: em.originDate,
+        originTimestamp: em.originTimestamp,
+        excerpt: em.body,
+        url: resUrls[0] || '',
+        scriptureRefs: em.refs,
+        tags: msgTags,
         storageStatus: 'archived_verified',
-        status: 'saved',
+        status: cls.confidence === 'high' ? 'saved' : 'inbox',
         favorite: false,
         notes: '',
-        lowValue: lowVal,
-        meta: { urls: urls.slice(0, 5) }
+        lowValue: cls.lowValue,
+        confidence: cls.confidence,
+        autoSelect: cls.autoSelect,
+        importKind: cls.kind,
+        matchReason: cls.reason,
+        meta: msgMeta
       });
       stats.messageItems++;
-    });
+    }
 
     // Also index any remaining media entries in the ZIP that weren't referenced by filename in _chat.txt
     (o.archiveEntries || []).forEach(function (ent) {
@@ -572,10 +1063,11 @@
         attachmentName: base,
         sizeBytes: ent.uncompressedSize || 0
       });
+      stats.highConfidence++;
       items.push({
         fingerprint: attFp,
         entityType: 'attachment',
-        title: base,
+        title: buildAttachmentTitle(base, '', '', cat, ''),
         category: cat,
         sourceType: sourceType,
         sourceLabel: sourceLabel,
@@ -591,6 +1083,10 @@
         favorite: false,
         notes: '',
         lowValue: false,
+        confidence: 'high',
+        autoSelect: true,
+        importKind: 'attachment',
+        matchReason: 'Media file in ZIP archive',
         meta: {
           attachmentName: base,
           attachmentPath: cleanPath,
@@ -739,11 +1235,38 @@
       if (it.url) L.push('- Link: ' + it.url);
       if (meta.drive && meta.drive.webViewLink) L.push('- Private Drive: ' + meta.drive.webViewLink);
       if (meta.archive && meta.archive.entryPath) L.push('- Archive Entry: `' + meta.archive.entryPath + '`' + (meta.archive.fileName ? ' in `' + meta.archive.fileName + '`' : ''));
+      if (meta.context && meta.context.beforeExcerpt) {
+        L.push('- Context (' + (meta.context.beforeSender || 'earlier') + '): ' + meta.context.beforeExcerpt);
+      }
       if (it.excerpt) L.push('', it.excerpt);
       if (it.notes) L.push('', '**Personal notes:** ' + it.notes);
       L.push('');
     });
     return L.join('\n');
+  }
+
+  function importBucketOf(it) {
+    if (!it) return 'noise';
+    if (it.importKind === 'omitted') return 'noise';
+    if (it.entityType === 'attachment' || it.importKind === 'attachment') return 'attachments';
+    if (it.importKind === 'self_question' || it.importKind === 'self_reflection') return 'self';
+    if (it.importKind === 'scripture' || (it.category === 'scripture' && !it.lowValue)) return 'scripture';
+    if (it.importKind === 'link') return 'links';
+    if (it.importKind === 'guidance_high') return 'guidance';
+    if (it.importKind === 'guidance_review') return 'review';
+    if (!it.lowValue && it.category === 'guidance') return it.confidence === 'high' ? 'guidance' : 'review';
+    if (!it.lowValue && it.url) return 'links';
+    return 'noise';
+  }
+
+  function filterImportCandidates(items, buckets, hideNoise) {
+    var b = buckets || { attachments: true, scripture: true, links: true, guidance: true, review: true, self: false };
+    return (items || []).filter(function (it) {
+      if (!it) return false;
+      var bucket = importBucketOf(it);
+      if (bucket === 'noise') return !hideNoise;
+      return !!b[bucket];
+    });
   }
 
   var BL = {
@@ -766,12 +1289,17 @@
     vedabaseLinkForRef: vedabaseLinkForRef,
     inferCategoryFromName: inferCategoryFromName,
     inferMimeFromName: inferMimeFromName,
+    detectSpeakerRole: detectSpeakerRole,
+    classifyMessage: classifyMessage,
+    buildAttachmentTitle: buildAttachmentTitle,
     categorizeItem: categorizeItem,
     isSystemMessage: isSystemMessage,
     isLowValueChatter: isLowValueChatter,
     parseWhatsAppChat: parseWhatsAppChat,
     parseItemMeta: parseItemMeta,
     matchDriveFileToLibrary: matchDriveFileToLibrary,
+    importBucketOf: importBucketOf,
+    filterImportCandidates: filterImportCandidates,
     filterLibrary: filterLibrary,
     relatedToBook: relatedToBook,
     buildLibraryObsidianMarkdown: buildLibraryObsidianMarkdown

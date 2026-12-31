@@ -1,5 +1,5 @@
 /* Sadhana Japa service worker: cache-first, offline-ready, plus Android Web Share Target POST staging. */
-var CACHE = 'sadhana-japa-v20';
+var CACHE = 'sadhana-japa-v21';
 var PREFIX = 'sadhana-japa-';
 var LEGACY = 'sadhana-japa-v1';
 var SHARE_DB = 'sjShareInbox.v1';
@@ -10,6 +10,7 @@ var FILES = [
   './companion-logic.js',
   './companion-ui.js',
   './library-logic.js',
+  './resource-naming.js',
   './zip-reader.js',
   './drive-client.js',
   './library-ui.js',

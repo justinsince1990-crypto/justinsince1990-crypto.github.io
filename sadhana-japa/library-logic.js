@@ -388,47 +388,472 @@
     return s;
   }
 
-  // Strip automatic WhatsApp share boilerplate & personal contact links while preserving genuine captions & URLs
-  function cleanSharedWhatsAppContent(opts) {
-    var o = opts || {};
-    var rawTitle = sanitizeText(o.title || '', 240);
-    var rawText = sanitizeText(o.text || '', 4000);
-    var rawUrl = safeHref(o.url || '');
-    var fileName = basenameOf(o.fileName || '');
+  // ---- WhatsApp Share Boilerplate Removal & Privacy-Preserving Automatic Resource Naming ----
+  var WA_CONTACT_LINK_GLOBAL_RE = /(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com\/(?:channel|catalog|product|biz))(?:\b|\/)[^\s<>"]*/gi;
+  var WA_CONTACT_LINK_TEST_RE = /(?:https?:\/\/)?(?:www\.)?(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com\/(?:channel|catalog|product|biz))(?:\b|\/)/i;
+  var WA_SHARE_HEADER_RE = /^(?:(?:photo|image|picture|pic|video|audio|voice(?:\s+(?:note|message))?|document|pdf|file|media|gif|sticker|contact|message|status|shared|sent)\s+(?:from|by)\s+.+|forwarded(?:\s+many\s+times)?|shared\s+(?:via|from|on)\s+whatsapp|sent\s+(?:via|from|on)\s+whatsapp|whatsapp\s+(?:image|video|audio|document|voice\s+note|photo|media|share)|message\s+on\s+whatsapp|follow\s+the\s+.*\s+channel\s+on\s+whatsapp|open\s+this\s+link\s+to\s+join\s+my\s+whatsapp\s+group)[\s:.!—–-]*$/i;
+  var WA_INLINE_SHARE_PREFIX_RE = /^(?:(?:photo|image|picture|video|audio|voice(?:\s+(?:note|message))?|document|pdf|file|media|gif|sticker)\s+(?:from|by)\s+[^:\n|—–-]{1,60}\s*[:|—–-]\s*)/i;
+  var WA_ATTRIBUTION_SUFFIX_RE = /\s*(?:[-–—|]\s*)?(?:shared\s+(?:via|from|on)\s+whatsapp|sent\s+(?:via|from|on)\s+whatsapp)\s*$/i;
+  var PHONE_CONTACT_LINE_RE = /^(?:(?:phone|mobile|tel|whatsapp|contact)\s*:\s*)?[\+\d][\d\s().-]{6,22}$/i;
 
-    var boilerplateLineRe = /^(?:forwarded(?:\s+many\s+times)?|shared\s+(?:via|from)\s+whatsapp|sent\s+(?:via|from)\s+whatsapp|whatsapp\s+(?:image|video|audio|document|voice\s+note)|message\s+on\s+whatsapp|follow\s+the\s+.*\s+channel\s+on\s+whatsapp|open\s+this\s+link\s+to\s+join\s+my\s+whatsapp\s+group)[\s:.!-]*$/i;
-    var waContactUrlRe = /https?:\/\/(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com\/channel)\/\S*/gi;
-    var waAttributionSuffixRe = /\s*(?:[-–—|]\s*)?(?:shared\s+(?:via|from)\s+whatsapp|sent\s+(?:via|from)\s+whatsapp)\s*$/i;
-    var phoneContactLineRe = /^(?:phone|mobile|tel|whatsapp|contact)\s*:\s*[\+\d\s().-]{7,}$/i;
+  function normalizeSelfNameSet(selfNames) {
+    var list = ['justin', 'justin timmons', 'you', 'me'];
+    if (Array.isArray(selfNames)) {
+      selfNames.forEach(function (n) {
+        var s = sanitizeText(n, 80).toLowerCase();
+        if (s && list.indexOf(s) < 0) list.push(s);
+        var parts = s.split(/\s+/).filter(function (p) { return p.length >= 3; });
+        parts.forEach(function (p) { if (list.indexOf(p) < 0) list.push(p); });
+      });
+    }
+    return list;
+  }
 
-    function stripBoilerplateText(s) {
-      if (!s) return '';
-      var lines = s.replace(/\r\n?/g, '\n').split('\n').map(function (ln) {
-        var c = ln.replace(waContactUrlRe, '').replace(waAttributionSuffixRe, '').trim();
-        // Strip WhatsApp copied timestamp+sender prefix if someone shared a single copied message
-        c = c.replace(/^\[?\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}:\s+/, '').trim();
-        if (!c || boilerplateLineRe.test(c) || phoneContactLineRe.test(c)) return '';
-        return c;
-      }).filter(Boolean);
-      return sanitizeText(lines.join('\n'), 2500);
+  function isSelfAccountName(name, selfNames) {
+    var s = sanitizeText(name || '', 120).toLowerCase().replace(/^[@~]+/, '').trim();
+    if (!s) return false;
+    var set = normalizeSelfNameSet(selfNames);
+    return set.indexOf(s) >= 0;
+  }
+
+  function stripWhatsAppShareNoise(raw, selfNames) {
+    if (!raw) return '';
+    var lines = String(raw).replace(/\r\n?/g, '\n').split('\n').map(function (ln) {
+      // Remove both schemed and BARE wa.me/... links anywhere on the line
+      var c = ln.replace(WA_CONTACT_LINK_GLOBAL_RE, ' ');
+      c = c.replace(WA_ATTRIBUTION_SUFFIX_RE, '').trim();
+      // Remove trailing/leading punctuation left behind after stripping wa.me link
+      c = c.replace(/^[\s•·|—–:-]+/, '').replace(/[\s•·|—–:-]+$/, '').trim();
+      // Strip WhatsApp copied timestamp+sender prefix if someone shared a single copied message
+      c = c.replace(/^\[?\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}:\s+/, '').trim();
+      if (!c) return '';
+      if (WA_SHARE_HEADER_RE.test(c) || PHONE_CONTACT_LINE_RE.test(c)) return '';
+      if (WA_INLINE_SHARE_PREFIX_RE.test(c)) {
+        c = c.replace(WA_INLINE_SHARE_PREFIX_RE, '').trim();
+      }
+      if (!c || WA_SHARE_HEADER_RE.test(c) || isSelfAccountName(c, selfNames)) return '';
+      // Collapse extra internal spaces left by inline wa.me removal
+      c = c.replace(/[ \t]{2,}/g, ' ').trim();
+      return c;
+    }).filter(Boolean);
+    return sanitizeText(lines.join('\n'), 2500);
+  }
+
+  function isGenericTitle(title, fileName) {
+    var t = sanitizeText(title || '', 220);
+    if (!t || t.length < 3) return true;
+    if (WA_CONTACT_LINK_TEST_RE.test(t)) return true;
+    if (WA_SHARE_HEADER_RE.test(t)) return true;
+    if (/^https?:\/\/\S+$/i.test(t)) return true;
+    if (/^(?:untitled|document\s*\d*|img|vid|aud|ptt|photo|image|video|audio|file|media|shared\s+(?:devotional\s+)?(?:resource|link|image|photo|video|audio|file|pdf)|saved\s+(?:note|devotional\s+link)|whatsapp(?:\s+share)?)$/i.test(t)) return true;
+    if (/^(?:image|photo|video|audio|pdf\s*\/\s*doc|media)\s+from\s+[^·\n]{1,50}(?:\s*·\s*.+)?$/i.test(t)) return true;
+    if (/^(?:shared\s+)?(?:image|photo|video|audio|pdf|document)\s*\([^)]+\)$/i.test(t)) return true;
+    if (isGenericMediaFilename(t)) return true;
+    if (fileName && t.toLowerCase() === basenameOf(fileName).toLowerCase() && isGenericMediaFilename(fileName)) return true;
+    return false;
+  }
+
+  function titleFromKnownUrl(url) {
+    var safe = safeHref(url);
+    if (!safe || isExcludedUrl(safe) || WA_CONTACT_LINK_TEST_RE.test(safe)) return null;
+    try {
+      var u = new URL(safe);
+      var host = u.hostname.replace(/^www\./i, '').toLowerCase();
+      var segs = u.pathname.split('/').filter(Boolean).map(function (s) {
+        try { return decodeURIComponent(s); } catch (e) { return s; }
+      });
+
+      // Vedabase structured scripture URLs
+      if (host === 'vedabase.io' || host.endsWith('.vedabase.io')) {
+        var libIdx = segs.indexOf('library');
+        var parts = libIdx >= 0 ? segs.slice(libIdx + 1) : segs;
+        var book = (parts[0] || '').toLowerCase();
+        if (book === 'bg' && parts[1]) {
+          var bgRef = parts[2] ? ('BG ' + parts[1] + '.' + parts[2]) : ('BG Chapter ' + parts[1]);
+          return { title: 'Bhagavad-gītā ' + (parts[2] ? (parts[1] + '.' + parts[2]) : ('Ch. ' + parts[1])) + ' · Vedabase', scriptureRefs: parts[2] ? [bgRef] : [], source: 'vedabase_url' };
+        }
+        if (book === 'sb' && parts[1]) {
+          var sbFull = parts[3] ? (parts[1] + '.' + parts[2] + '.' + parts[3]) : parts[2] ? (parts[1] + '.' + parts[2]) : ('Canto ' + parts[1]);
+          return { title: 'Śrīmad-Bhāgavatam ' + sbFull + ' · Vedabase', scriptureRefs: parts[3] ? ['SB ' + sbFull] : [], source: 'vedabase_url' };
+        }
+        if (book === 'cc' && parts[1]) {
+          var div = parts[1].charAt(0).toUpperCase() + parts[1].slice(1).toLowerCase();
+          var ccFull = parts[3] ? (div + ' ' + parts[2] + '.' + parts[3]) : parts[2] ? (div + ' ' + parts[2]) : div;
+          return { title: 'Caitanya-caritāmṛta ' + ccFull + ' · Vedabase', scriptureRefs: parts[3] ? ['CC ' + ccFull] : [], source: 'vedabase_url' };
+        }
+        if (book === 'nod' && parts[1]) {
+          return { title: 'Nectar of Devotion Ch. ' + parts[1] + ' · Vedabase', scriptureRefs: [], source: 'vedabase_url' };
+        }
+        if (book === 'noi' && parts[1]) {
+          return { title: 'Nectar of Instruction Text ' + parts[1] + ' · Vedabase', scriptureRefs: [], source: 'vedabase_url' };
+        }
+        if (book === 'iso' && parts[1]) {
+          return { title: 'Śrī Īśopaniṣad Mantra ' + parts[1] + ' · Vedabase', scriptureRefs: [], source: 'vedabase_url' };
+        }
+      }
+
+      // Vanisource wiki pages
+      if (host === 'vanisource.org' || host.endsWith('.vanisource.org')) {
+        var slugV = segs[segs.length - 1] || '';
+        if (slugV && slugV.toLowerCase() !== 'wiki') {
+          var cleanV = slugV.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+          if (cleanV.length >= 4) {
+            return { title: cleanV.slice(0, 100) + ' · Vanisource', scriptureRefs: extractScriptureRefs(cleanV), source: 'vanisource_url' };
+          }
+        }
+      }
+
+      // Devotional article sites with readable word slugs (never opaque IDs)
+      var slugHosts = {
+        'gitadaily.com': 'Gita Daily',
+        'dandavats.com': 'Dandavats',
+        'iskconnews.org': 'ISKCON News',
+        'krishna.com': 'Krishna.com',
+        'iskcondesiretree.com': 'ISKCON Desire Tree',
+        'prabhupadavani.org': 'Prabhupāda Vāṇī',
+        'bhakticenter.org': 'Bhakti Center'
+      };
+      var siteLbl = slugHosts[host] || '';
+      if (siteLbl && segs.length) {
+        var lastSeg = segs[segs.length - 1].replace(/\.[a-z0-9]{2,5}$/i, '');
+        var words = lastSeg.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+        var wordTokens = words.split(' ').filter(function (w) { return /[a-z]{2,}/i.test(w); });
+        if (wordTokens.length >= 2 && words.length >= 8 && !/^\d+$/.test(words)) {
+          var titled = words.charAt(0).toUpperCase() + words.slice(1);
+          return { title: titled.slice(0, 95) + ' · ' + siteLbl, scriptureRefs: extractScriptureRefs(titled), source: 'url_slug' };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  var DEVOTIONAL_KEYWORD_MAP = [
+    [/\bbhagavad[- ]?g[iī]t[aā]\b|\bb\.?g\.?\s+\d{1,2}\.\d{1,2}\b/i, 'Bhagavad-gītā'],
+    [/\bbh[aā]gavatam\b|\bs\.?b\.?\s+\d{1,2}\.\d{1,2}\.\d{1,2}\b/i, 'Śrīmad-Bhāgavatam'],
+    [/\bcaitanya[- ]?carit[aā]m[rṛ]ta\b|\bc\.?c\.?\s+(?:adi|madhya|antya)/i, 'Caitanya-caritāmṛta'],
+    [/\bnectar of devotion\b/i, 'Nectar of Devotion'],
+    [/\bnectar of instruction\b|\bupade[sś][aā]m[rṛ]ta\b/i, 'Nectar of Instruction'],
+    [/\b[iī][sś]opani[sś]ad\b/i, 'Śrī Īśopaniṣad'],
+    [/\bprabhup[aā]da\b|\bbhaktivedanta\b/i, 'Śrīla Prabhupāda'],
+    [/\bjapa\b|\bholy name\b|\bmah[aā]mantra\b|\bharin[aā]ma\b/i, 'Japa'],
+    [/\bk[iī]rtan(?:a)?\b|\bbhajan(?:a)?\b/i, 'Kīrtana'],
+    [/\bs[aā]dhana\b/i, 'Sādhana'],
+    [/\bbhakti\b|\bdevotional service\b/i, 'Bhakti'],
+    [/\bek[aā]da[sś][iī]\b/i, 'Ekādaśī'],
+    [/\btulas[iī]\b/i, 'Tulasī'],
+    [/\bpras[aā]dam?\b/i, 'Prasādam'],
+    [/\bsurrender\b|\b[sś]ara[nṇ][aā]gati\b/i, 'Surrender'],
+    [/\bhumil(?:ity|e)\b|\btrnad api\b|\btṛṇād api\b/i, 'Humility'],
+    [/\bguru\b|\bparampar[aā]\b|\bdisciple\b|\bd[iī]k[sṣ][aā]\b|\b[sś]ik[sṣ][aā]\b/i, 'Guru & Paramparā'],
+    [/\bsatsang(?:a)?\b|\bassociation of devotees\b/i, 'Satsang'],
+    [/\bpa[nñ]ca[- ]?tattva\b|\bcaitanya\b|\bgaura[- ]?nit[aā]i\b/i, 'Gaura-Nitāi'],
+    [/\br[aā]dh[aā]\b|\bgovinda\b|\bk[rṛ][iṣs]h?[nṇ]a\b/i, 'Kṛṣṇa'],
+    [/\bn[rṛ]si[mṁ]ha\b|\bnarasimha\b/i, 'Nṛsiṁha'],
+    [/\bpurport\b|\b[sś]loka\b|\bverse\b/i, 'Verse'],
+    [/\bm[aā]y[aā]\b|\bdetachment\b|\bthree modes\b|\bgu[nṇ]a/i, 'Philosophy'],
+    [/\bprayer\b|\bpra[nṇ][aā]ma\b|\bmantra\b|\b[aā]rati\b/i, 'Prayer']
+  ];
+
+  function extractKeywordsFromText(text, maxCount) {
+    var s = sanitizeText(text || '', 4000);
+    if (!s) return [];
+    var cap = maxCount || 8;
+    var out = [], seen = {};
+    DEVOTIONAL_KEYWORD_MAP.forEach(function (pair) {
+      if (out.length >= cap) return;
+      if (pair[0].test(s) && !seen[pair[1]]) {
+        seen[pair[1]] = true;
+        out.push(pair[1]);
+      }
+    });
+    return out;
+  }
+
+  // Strict OCR output cleaner: strips phone UI chrome & garbage symbols; refuses to invent titles from low-confidence noise!
+  function cleanOcrText(rawText, confidence) {
+    var conf = Number(confidence == null ? 75 : confidence);
+    var raw = sanitizeText(rawText || '', 6000);
+    if (!raw) {
+      return { usable: false, text: '', headline: '', scriptureRefs: [], keywords: [], confidence: conf, reason: 'No text detected' };
     }
 
-    var cleanText = stripBoilerplateText(rawText);
-    var cleanTitle = stripBoilerplateText(rawTitle);
-    // Avoid using generic "WhatsApp" or raw wa.me contact link as title or URL
-    if (/^(?:whatsapp|shared\s+from\s+whatsapp|whatsapp\s+share)$/i.test(cleanTitle)) cleanTitle = '';
-    if (rawUrl && waContactUrlRe.test(rawUrl)) rawUrl = '';
+    var uiChromeRe = /^(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|\d{1,3}%|5G|4G|LTE|Wi-?Fi|VoLTE|WhatsApp|Forwarded(?:\s+many\s+times)?|Type a message|Message|Today|Yesterday|Online|Last seen.*|Read more|Reply|Share|Like|Comment|Subscribe|Follow|Tap to.*|Swipe.*|www\.[^\s]+|@[\w.]+|\d+\s*(?:likes?|comments?|views?|shares?))$/i;
+
+    var rawLines = raw.split('\n');
+    var keptLines = [];
+    for (var i = 0; i < rawLines.length; i++) {
+      var ln = rawLines[i]
+        .replace(WA_CONTACT_LINK_GLOBAL_RE, ' ')
+        .replace(/[|~`^\\_=<>[\]{}]{2,}/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!ln || ln.length < 3) continue;
+      if (uiChromeRe.test(ln)) continue;
+      if (WA_SHARE_HEADER_RE.test(ln) || PHONE_CONTACT_LINE_RE.test(ln)) continue;
+      // Reject lines dominated by non-letter OCR artifacts
+      var letters = (ln.match(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g) || []).length;
+      var nonSpace = ln.replace(/\s+/g, '').length;
+      if (!nonSpace || (letters / nonSpace) < 0.48) continue;
+      var words = ln.match(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]{2,}/g) || [];
+      if (words.length === 0) continue;
+      // Reject isolated 1-word gibberish unless it's a known devotional word or verse
+      if (words.length === 1 && ln.length < 5 && extractScriptureRefs(ln).length === 0) continue;
+      keptLines.push(ln);
+    }
+
+    var cleanText = keptLines.join('\n').trim();
+    var allWords = cleanText.match(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]{3,}/g) || [];
+    var refs = extractScriptureRefs(cleanText);
+    var keywords = extractKeywordsFromText(cleanText, 8);
+
+    // Require genuine evidence before accepting OCR output
+    var usable = conf >= 42 && (allWords.length >= 3 || (refs.length > 0 && allWords.length >= 1) || (keywords.length >= 2 && allWords.length >= 2));
+    if (!usable) {
+      return {
+        usable: false,
+        text: '',
+        headline: '',
+        scriptureRefs: [],
+        keywords: [],
+        confidence: conf,
+        reason: conf < 42 ? 'Low OCR confidence — keeping honest fallback' : 'Insufficient readable text in image'
+      };
+    }
+
+    // Pick the cleanest descriptive headline line (skip pure quote marks / tiny headers, combine 2 short title lines if helpful)
+    var headline = '';
+    for (var j = 0; j < keptLines.length; j++) {
+      var cand = keptLines[j].replace(/^["“”'‘’—–-]+\s*/, '').replace(/\s*["“”'‘’—–-]+$/, '').trim();
+      var cw = cand.match(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]{2,}/g) || [];
+      if (cw.length >= 2 && cand.length >= 8) {
+        headline = cand;
+        if (headline.length < 34 && j + 1 < keptLines.length) {
+          var nextCand = keptLines[j + 1].replace(/^["“”'‘’—–-]+\s*/, '').trim();
+          var ncw = nextCand.match(/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]{2,}/g) || [];
+          if (ncw.length >= 2 && (headline.length + nextCand.length + 3) <= 92) {
+            headline = headline + ' — ' + nextCand;
+          }
+        }
+        break;
+      }
+    }
+    if (!headline && refs.length) headline = refs[0];
+    if (headline.length > 92) headline = headline.slice(0, 89).replace(/\s+\S*$/, '') + '…';
+
+    return {
+      usable: true,
+      text: cleanText.slice(0, 2000),
+      headline: headline,
+      scriptureRefs: refs,
+      keywords: keywords,
+      confidence: Math.round(conf),
+      reason: 'On-device OCR (' + Math.round(conf) + '% confidence)'
+    };
+  }
+
+  function cleanFilenameToTitle(fileName) {
+    var base = basenameOf(fileName || '');
+    if (!base || isGenericMediaFilename(base)) return '';
+    var stem = base.replace(/\.[a-z0-9]{2,5}$/i, '');
+    var cleaned = stem.replace(/[_]+/g, ' ').replace(/\s*-\s*/g, ' — ').replace(/\s+/g, ' ').trim();
+    if (cleaned.length < 4 || /^\d+$/.test(cleaned)) return '';
+    return cleaned.slice(0, 120);
+  }
+
+  function cleanMetaField(val, selfNames) {
+    var s = stripWhatsAppShareNoise(sanitizeText(val || '', 180), selfNames);
+    if (!s || s.length < 3) return '';
+    if (/^(?:untitled|document\s*\d*|microsoft\s+word|powerpoint\s+presentation|slide\s*\d*|unknown\s*(?:artist|album|title)?|track\s*\d+|audio\s*\d+|recording\s*\d+|none|null|n\/a|whatsapp)$/i.test(s)) return '';
+    if (isGenericMediaFilename(s) || isSelfAccountName(s, selfNames)) return '';
+    return s;
+  }
+
+  // Central deterministic naming synthesizer — NEVER invents titles, speakers, or scripture refs!
+  function proposeResourceNaming(ev) {
+    var e = ev || {};
+    var selfNames = e.selfNames || [];
+    var fileName = basenameOf(e.fileName || '');
+    var cat = e.category || inferCategoryFromName(fileName, e.mimeType || '') || 'note';
+
+    // 0. Never override manually edited titles!
+    if (e.titleManuallyEdited && e.currentTitle && !isGenericTitle(e.currentTitle, fileName)) {
+      return {
+        title: sanitizeText(e.currentTitle, 180),
+        sufficientEvidence: true,
+        changed: false,
+        source: 'manual',
+        reason: 'Preserved manually edited title',
+        scriptureRefs: Array.isArray(e.scriptureRefs) ? e.scriptureRefs.slice() : [],
+        keywords: [],
+        speaker: '',
+        ocrExcerpt: ''
+      };
+    }
+
+    var allRefs = [];
+    var refSeen = {};
+    function addRefs(list) {
+      (list || []).forEach(function (r) {
+        if (r && !refSeen[r]) { refSeen[r] = true; allRefs.push(r); }
+      });
+    }
+    addRefs(e.scriptureRefs);
+
+    var allKw = [];
+    var kwSeen = {};
+    function addKws(list) {
+      (list || []).forEach(function (k) {
+        if (k && !kwSeen[k]) { kwSeen[k] = true; allKw.push(k); }
+      });
+    }
+
+    // Gather evidence cleanly
+    var captionClean = stripWhatsAppShareNoise(e.caption || '', selfNames);
+    var accClean = stripWhatsAppShareNoise(e.accompanyingText || '', selfNames);
+    var docTitle = cleanMetaField(e.docTitle || (e.mediaMeta && e.mediaMeta.title), selfNames);
+    var docArtist = cleanMetaField(e.docAuthor || (e.mediaMeta && e.mediaMeta.artist), selfNames);
+    var webTitle = cleanMetaField(e.webpageTitle || '', selfNames);
+    var webAuthor = cleanMetaField(e.webpageAuthor || '', selfNames);
+    var urlMeta = titleFromKnownUrl(e.url || '');
+    var ocrInfo = (e.ocrText != null) ? cleanOcrText(e.ocrText, e.ocrConfidence) : null;
+    var niceFile = cleanFilenameToTitle(fileName);
+
+    addRefs(extractScriptureRefs(captionClean + ' ' + accClean + ' ' + docTitle + ' ' + webTitle + ' ' + niceFile));
+    if (urlMeta) addRefs(urlMeta.scriptureRefs);
+    if (ocrInfo && ocrInfo.usable) {
+      addRefs(ocrInfo.scriptureRefs);
+      addKws(ocrInfo.keywords);
+    }
+    addKws(extractKeywordsFromText(captionClean + ' ' + accClean + ' ' + docTitle + ' ' + webTitle + ' ' + niceFile, 8));
+
+    var proposed = '';
+    var source = 'none';
+    var reason = 'Insufficient evidence for automatic naming';
+    var speaker = '';
+
+    // Priority 1: Genuine user-written caption (not chatter/URL-only/boilerplate)
+    var capSnip = captionClean ? cleanTitleSnippet(captionClean, 95) : '';
+    if (capSnip && capSnip.length >= 6 && !isGenericTitle(capSnip, fileName) && !CHATTER_PATTERNS.some(function (re) { return re.test(capSnip); })) {
+      proposed = capSnip;
+      source = 'caption';
+      reason = 'From caption';
+    }
+
+    // Priority 2: Embedded document / media metadata (PDF /Title, ID3, MP4, Opus/Vorbis, PNG tEXt)
+    if (!proposed && docTitle) {
+      proposed = (docArtist && docTitle.toLowerCase().indexOf(docArtist.toLowerCase()) < 0 && (docTitle.length + docArtist.length + 3) <= 115)
+        ? (docTitle + ' — ' + docArtist)
+        : docTitle;
+      speaker = docArtist;
+      source = 'media_metadata';
+      reason = e.mediaMeta && e.mediaMeta.format ? ('From ' + e.mediaMeta.format + ' metadata') : 'From embedded metadata';
+    }
+
+    // Priority 3: Verified webpage title (e.g. YouTube oEmbed or Vedabase/Vanisource URL)
+    if (!proposed && webTitle) {
+      proposed = (webAuthor && webTitle.toLowerCase().indexOf(webAuthor.toLowerCase()) < 0 && (webTitle.length + webAuthor.length + 3) <= 115)
+        ? (webTitle + ' · ' + webAuthor)
+        : webTitle;
+      speaker = webAuthor;
+      source = 'webpage_title';
+      reason = 'From webpage title';
+    }
+    if (!proposed && urlMeta && urlMeta.title) {
+      proposed = urlMeta.title;
+      source = urlMeta.source;
+      reason = 'From devotional URL';
+    }
+
+    // Priority 4: On-device OCR recognized text (images & scanned PDFs — ONLY when usable!)
+    if (!proposed && ocrInfo && ocrInfo.usable && ocrInfo.headline) {
+      var hl = ocrInfo.headline;
+      if (ocrInfo.scriptureRefs.length && hl.toLowerCase().indexOf(ocrInfo.scriptureRefs[0].toLowerCase()) < 0 && (ocrInfo.scriptureRefs[0].length + hl.length + 3) <= 105) {
+        proposed = ocrInfo.scriptureRefs[0] + ' — ' + hl;
+      } else {
+        proposed = hl;
+      }
+      source = 'ocr';
+      reason = ocrInfo.reason;
+    }
+
+    // Priority 5: Accompanying WhatsApp message
+    if (!proposed && accClean) {
+      var accSnip = cleanTitleSnippet(accClean, 95);
+      if (accSnip && accSnip.length >= 8 && !isGenericTitle(accSnip, fileName) && !CHATTER_PATTERNS.some(function (re) { return re.test(accSnip); })) {
+        proposed = accSnip;
+        source = 'accompanying_message';
+        reason = 'From accompanying message';
+      }
+    }
+
+    // Priority 6: Descriptive non-generic original filename
+    if (!proposed && niceFile) {
+      proposed = niceFile;
+      source = 'filename';
+      reason = 'From descriptive filename';
+    }
+
+    // Priority 7: Verified scripture reference alone
+    if (!proposed && allRefs.length) {
+      var cLbl = (CATEGORY_META[cat] && CATEGORY_META[cat].label) || 'Reference';
+      proposed = allRefs[0] + ' · ' + cLbl;
+      source = 'scripture_ref';
+      reason = 'From verified scripture reference (' + allRefs[0] + ')';
+    }
+
+    var sufficient = !!proposed;
+    if (!proposed) {
+      var fallbackLbl = cat === 'image' ? 'Shared image'
+        : cat === 'audio' ? 'Shared audio'
+          : cat === 'video' ? 'Shared video'
+            : cat === 'pdf' ? 'Shared PDF'
+              : cat === 'link' ? 'Shared link'
+                : 'Shared devotional resource';
+      proposed = fileName ? (fallbackLbl + ' (' + fileName + ')') : fallbackLbl;
+      source = 'fallback';
+    }
+
+    var cleanProposed = sanitizeText(proposed, 180);
+    var changed = sufficient && cleanProposed !== sanitizeText(e.currentTitle || '', 180);
+
+    return {
+      title: cleanProposed,
+      sufficientEvidence: sufficient,
+      changed: changed,
+      source: source,
+      reason: reason,
+      scriptureRefs: allRefs.slice(0, 12),
+      keywords: allKw.slice(0, 8),
+      speaker: speaker,
+      ocrExcerpt: (ocrInfo && ocrInfo.usable) ? ocrInfo.text.slice(0, 800) : ''
+    };
+  }
+
+  // Strip automatic WhatsApp share boilerplate & personal contact links (including bare wa.me/ and "Photo from <User>")
+  function cleanSharedWhatsAppContent(opts) {
+    var o = opts || {};
+    var selfNames = o.selfNames || [];
+    var rawTitle = sanitizeText(o.title || '', 240);
+    var rawText = sanitizeText(o.text || '', 4000);
+    var rawUrlIn = sanitizeText(o.url || '', 1000);
+    var rawUrl = WA_CONTACT_LINK_TEST_RE.test(rawUrlIn) ? '' : safeHref(rawUrlIn);
+    var fileName = basenameOf(o.fileName || '');
+
+    var cleanText = stripWhatsAppShareNoise(rawText, selfNames);
+    var cleanTitle = stripWhatsAppShareNoise(rawTitle, selfNames);
+    if (/^(?:whatsapp|shared\s+from\s+whatsapp|whatsapp\s+share)$/i.test(cleanTitle) || isSelfAccountName(cleanTitle, selfNames)) {
+      cleanTitle = '';
+    }
 
     // Merge explicit shared URL if not already present in text
     var combined = cleanText;
     if (rawUrl && combined.indexOf(rawUrl) < 0) {
       combined = combined ? (combined + '\n' + rawUrl) : rawUrl;
     }
-    var urls = extractUrls(combined).filter(function (u) { return !/^https?:\/\/(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\b/i.test(u); });
+    var urls = extractUrls(combined).filter(function (u) { return !WA_CONTACT_LINK_TEST_RE.test(u); });
     var primaryUrl = urls[0] || '';
     var refs = extractScriptureRefs((cleanTitle ? cleanTitle + ' ' : '') + combined + (fileName ? ' ' + fileName : ''));
 
-    // Build a useful title without assuming the sharing user is the original author
     var cat = inferCategoryFromName(fileName, o.mimeType || '') || categorizeItem({
       filename: fileName,
       mimeType: o.mimeType || '',
@@ -438,38 +863,78 @@
       scriptureRefs: refs
     });
 
-    var finalTitle = '';
-    if (cleanTitle && !isGenericMediaFilename(cleanTitle) && !/^https?:\/\/\S+$/i.test(cleanTitle)) {
-      finalTitle = cleanTitle.slice(0, 140);
-    } else if (cleanText) {
-      var capSnippet = cleanTitleSnippet(cleanText, 95);
-      if (capSnippet && capSnippet.length >= 4) finalTitle = capSnippet;
-    }
-    if (!finalTitle && refs.length) {
-      finalTitle = refs[0] + (cat === 'video' ? ' Video' : cat === 'audio' ? ' Audio' : ' Reference');
-    }
-    if (!finalTitle && fileName) {
-      finalTitle = buildAttachmentTitle(fileName, '', '', cat, '');
-    }
-    if (!finalTitle && primaryUrl) {
-      try {
-        var uo = new URL(primaryUrl);
-        finalTitle = uo.hostname.replace(/^www\./, '') + (uo.pathname && uo.pathname !== '/' ? (' · ' + decodeURIComponent(uo.pathname.split('/').filter(Boolean).slice(-1)[0] || '').replace(/[-_]+/g, ' ').slice(0, 48)) : '');
-      } catch (e) {
-        finalTitle = 'Shared devotional link';
-      }
-    }
-    if (!finalTitle) finalTitle = 'Shared devotional resource';
+    var naming = proposeResourceNaming({
+      caption: cleanTitle || cleanText,
+      accompanyingText: cleanTitle ? cleanText : '',
+      url: primaryUrl,
+      fileName: fileName,
+      mimeType: o.mimeType || '',
+      category: cat,
+      scriptureRefs: refs,
+      selfNames: selfNames
+    });
 
     return {
-      title: sanitizeText(finalTitle, 180),
+      title: naming.title,
+      titleIsGeneric: !naming.sufficientEvidence || isGenericTitle(naming.title, fileName),
+      titleSource: naming.source,
+      titleReason: naming.reason,
       excerpt: combined,
       url: primaryUrl,
-      scriptureRefs: refs,
+      scriptureRefs: naming.scriptureRefs,
+      keywords: naming.keywords,
       category: cat,
       originalFileName: fileName,
-      strippedBoilerplate: (rawText !== cleanText) || (rawTitle !== cleanTitle) || (!!o.url && !rawUrl)
+      strippedBoilerplate: (rawText !== cleanText) || (rawTitle !== cleanTitle) || (!!rawUrlIn && !rawUrl)
     };
+  }
+
+  // Non-destructive scan of existing Bhakti Library items for generic filenames/titles (respects manual edits!)
+  function findImprovableLibraryItems(items, opts) {
+    var o = opts || {};
+    var selfNames = o.selfNames || [];
+    var out = [];
+    (items || []).forEach(function (it) {
+      if (!it || it.legacyId || it.status === 'archived') return;
+      var meta = parseItemMeta(it);
+      if (meta.titleManuallyEdited) return; // Always preserve manually edited titles!
+
+      var fileName = meta.attachmentName || (meta.drive && meta.drive.name) || (meta.archive && basenameOf(meta.archive.entryPath)) || '';
+      var hasNoise = WA_CONTACT_LINK_TEST_RE.test(it.title || '') || WA_SHARE_HEADER_RE.test(it.title || '') || WA_CONTACT_LINK_TEST_RE.test(it.excerpt || '');
+      var generic = isGenericTitle(it.title, fileName) || hasNoise;
+      if (!generic) return;
+
+      // Instant 0-KB local metadata pass (never downloads media automatically!)
+      var proposal = proposeResourceNaming({
+        currentTitle: it.title,
+        caption: it.excerpt || '',
+        accompanyingText: meta.accompanyingText || '',
+        url: it.url || '',
+        fileName: fileName,
+        mimeType: meta.mimeType || (meta.drive && meta.drive.mimeType) || '',
+        category: it.category,
+        scriptureRefs: it.scriptureRefs || [],
+        ocrText: meta.ocr && meta.ocr.text ? meta.ocr.text : null,
+        ocrConfidence: meta.ocr && meta.ocr.confidence != null ? meta.ocr.confidence : null,
+        selfNames: selfNames
+      });
+
+      var hasDrive = !!(meta.drive && meta.drive.fileId);
+      var hasArchive = !!(meta.archive && meta.archive.fileId && meta.archive.entryPath);
+      var scannableCat = (it.category === 'image' || it.category === 'pdf' || it.category === 'audio' || it.category === 'video');
+      var canScanMedia = scannableCat && (hasDrive || hasArchive);
+
+      out.push({
+        item: it,
+        meta: meta,
+        fileName: fileName,
+        hasNoise: hasNoise,
+        proposal: proposal,
+        canScanMedia: canScanMedia,
+        mediaLocation: hasDrive ? 'drive' : (hasArchive ? 'archive' : 'none')
+      });
+    });
+    return out;
   }
 
   function stripLeadingGreeting(text) {
@@ -794,7 +1259,8 @@
 
   function isGenericMediaFilename(name) {
     var b = basenameOf(name || '');
-    return /^(?:img|vid|aud|ptt|doc|stk|wa|pxl|dji|mov)[-_]?\d/i.test(b) ||
+    return /^(?:img|vid|aud|ptt|doc|stk|wa|pxl|dji|mov|dsc|photo|image|video|audio|screenshot|screen[-_]?recording)[-_ ]?\d/i.test(b) ||
+      /^whatsapp\s+(?:image|video|audio|ptt|document)\s+\d/i.test(b) ||
       /^\d{5,}[-_](?:audio|video|photo|image|document|ptt)/i.test(b) ||
       /^[0-9a-f]{16,}\.[a-z0-9]{2,5}$/i.test(b);
   }
@@ -808,21 +1274,22 @@
     return s.length > cap ? (s.slice(0, cap - 1) + '…') : s;
   }
 
-  function buildAttachmentTitle(filename, caption, accompanyingText, cat, sender) {
-    var capClean = caption ? cleanTitleSnippet(caption, 84) : '';
+  function buildAttachmentTitle(filename, caption, accompanyingText, cat, sender, selfNames) {
+    var capClean = caption ? cleanTitleSnippet(stripWhatsAppShareNoise(caption, selfNames), 84) : '';
     if (capClean && capClean.length >= 6 && !CHATTER_PATTERNS.some(function (re) { return re.test(capClean); })) {
       return capClean;
     }
-    var accClean = accompanyingText ? cleanTitleSnippet(accompanyingText, 84) : '';
+    var accClean = accompanyingText ? cleanTitleSnippet(stripWhatsAppShareNoise(accompanyingText, selfNames), 84) : '';
     if (accClean && accClean.length >= 8 && !CHATTER_PATTERNS.some(function (re) { return re.test(accClean); })) {
       return accClean;
     }
     var base = basenameOf(filename || '');
     if (base && !isGenericMediaFilename(base)) {
-      return base.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return base.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
     }
     var catLabel = (CATEGORY_META[cat] && CATEGORY_META[cat].label) || 'Media';
-    return (sender ? (catLabel + ' from ' + sender + ' · ') : '') + (base || catLabel);
+    var safeSender = (sender && !isSelfAccountName(sender, selfNames)) ? sender : '';
+    return (safeSender ? (catLabel + ' from ' + safeSender + ' · ') : '') + (base || catLabel);
   }
 
   function parseWhatsAppChat(text, opts) {
@@ -1018,7 +1485,7 @@
         var attContextText = em.att.caption || accText || '';
         var attRefs = extractScriptureRefs(em.att.filename + ' ' + attContextText);
         var attUrls = extractUrls(em.att.caption);
-        var niceAttTitle = buildAttachmentTitle(em.att.filename, em.att.caption, accText, cat, em.sender);
+        var niceAttTitle = buildAttachmentTitle(em.att.filename, em.att.caption, accText, cat, em.sender, o.selfNames);
         var attMeta = {
           attachmentName: em.att.filename,
           attachmentPath: entryPath,
@@ -1441,7 +1908,21 @@
     var explicitUrl = safeHref((draft && draft.url) || '');
     var itemUrls = extractUrls(body);
     var finalUrl = explicitUrl || itemUrls[0] || '';
-    var itemRefs = extractScriptureRefs(title + ' ' + body);
+    var ocrText = sanitizeText((draft && draft.ocrExcerpt) || '', 800);
+
+    var refSet = {}, itemRefs = [];
+    extractScriptureRefs(title + ' ' + body + ' ' + ocrText).concat((draft && draft.scriptureRefs) || []).forEach(function (r) {
+      if (r && !refSet[r]) { refSet[r] = true; itemRefs.push(r); }
+    });
+
+    var tagSet = {}, itemTags = [];
+    [cat, 'shared'].concat((draft && draft.keywords) || []).concat(extractKeywordsFromText(title + ' ' + body + ' ' + ocrText, 6)).forEach(function (tg) {
+      var cleanTag = sanitizeText(tg, 36);
+      if (cleanTag && !tagSet[cleanTag.toLowerCase()] && itemTags.length < 16) {
+        tagSet[cleanTag.toLowerCase()] = true;
+        itemTags.push(cleanTag);
+      }
+    });
 
     var fp = (driveMeta && driveMeta.fileId)
       ? fingerprintResource({ driveFileId: driveMeta.fileId })
@@ -1451,6 +1932,22 @@
 
     var sender = src === 'whatsapp_anjana' ? 'Anjana' : src === 'whatsapp_raj' ? 'Raj' : '';
     var finalStorage = storageStatus || ((driveMeta && driveMeta.fileId) ? 'archived_verified' : (firstFile ? 'upload_pending' : 'cloud_only'));
+
+    var metaObj = {
+      drive: driveMeta || null,
+      attachmentName: firstFile ? firstFile.name : '',
+      sizeBytes: (driveMeta && driveMeta.sizeBytes) || (firstFile ? firstFile.size : 0),
+      mimeType: (driveMeta && driveMeta.mimeType) || (firstFile ? firstFile.type : '')
+    };
+    if (draft && draft.titleManuallyEdited) metaObj.titleManuallyEdited = true;
+    if (draft && draft.namingSource) metaObj.namingSource = sanitizeText(draft.namingSource, 40);
+    if (ocrText) {
+      metaObj.ocr = {
+        text: ocrText,
+        confidence: Number((draft && draft.ocrConfidence) || 0),
+        keywords: ((draft && draft.keywords) || []).slice(0, 8)
+      };
+    }
 
     return {
       fingerprint: fp,
@@ -1462,20 +1959,15 @@
       sender: sender,
       originDate: todayKey || new Date().toISOString().slice(0, 10),
       originTimestamp: (rec && rec.createdAt) || Date.now(),
-      excerpt: body,
+      excerpt: body || (ocrText ? ocrText.slice(0, 500) : ''),
       url: finalUrl,
-      scriptureRefs: itemRefs,
-      tags: [cat, 'shared'],
+      scriptureRefs: itemRefs.slice(0, 12),
+      tags: itemTags,
       storageStatus: finalStorage,
       status: finalStorage === 'upload_pending' ? 'inbox' : 'saved',
       favorite: false,
       notes: '',
-      metaJson: JSON.stringify({
-        drive: driveMeta || null,
-        attachmentName: firstFile ? firstFile.name : '',
-        sizeBytes: (driveMeta && driveMeta.sizeBytes) || (firstFile ? firstFile.size : 0),
-        mimeType: (driveMeta && driveMeta.mimeType) || (firstFile ? firstFile.type : '')
-      })
+      metaJson: JSON.stringify(metaObj)
     };
   }
 
@@ -1496,7 +1988,13 @@
       category: (o.draft && CATEGORIES.indexOf(o.draft.category) >= 0) ? o.draft.category : 'note',
       sourceType: (o.draft && SOURCE_TYPES.indexOf(o.draft.sourceType) >= 0) ? o.draft.sourceType : 'share_target',
       excerpt: sanitizeText(o.draft && o.draft.excerpt, 2500),
-      url: safeHref((o.draft && o.draft.url) || '')
+      url: safeHref((o.draft && o.draft.url) || ''),
+      scriptureRefs: Array.isArray(o.draft && o.draft.scriptureRefs) ? o.draft.scriptureRefs.slice(0, 12) : [],
+      keywords: Array.isArray(o.draft && o.draft.keywords) ? o.draft.keywords.slice(0, 8) : [],
+      ocrExcerpt: sanitizeText((o.draft && o.draft.ocrExcerpt) || '', 800),
+      ocrConfidence: Number((o.draft && o.draft.ocrConfidence) || 0),
+      namingSource: sanitizeText((o.draft && o.draft.namingSource) || '', 40),
+      titleManuallyEdited: !!(o.draft && o.draft.titleManuallyEdited)
     };
     rec.draft = draft;
     rec.lastError = '';
@@ -1603,6 +2101,13 @@
     STORAGE_STATUSES: STORAGE_STATUSES,
     STORAGE_META: STORAGE_META,
     displayStorageStatus: displayStorageStatus,
+    stripWhatsAppShareNoise: stripWhatsAppShareNoise,
+    isGenericTitle: isGenericTitle,
+    titleFromKnownUrl: titleFromKnownUrl,
+    extractKeywordsFromText: extractKeywordsFromText,
+    cleanOcrText: cleanOcrText,
+    proposeResourceNaming: proposeResourceNaming,
+    findImprovableLibraryItems: findImprovableLibraryItems,
     cleanSharedWhatsAppContent: cleanSharedWhatsAppContent,
     buildSharedLibraryItem: buildSharedLibraryItem,
     runShareFinalization: runShareFinalization,

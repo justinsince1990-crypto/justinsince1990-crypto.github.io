@@ -490,7 +490,7 @@ test('Static syntax, SW cache isolation, Share Target & privacy invariants acros
 });
 
 /* ---------- Stage 1–5 Bhakti Library & Bounded-Memory ZIP/ZIP64 Tests ---------- */
-const blCtx = vm.createContext({ globalThis: {} });
+const blCtx = vm.createContext({ globalThis: {}, URL });
 blCtx.globalThis = blCtx;
 vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-logic.js'), 'utf8'), blCtx);
 const BL = blCtx.BL;
@@ -1222,6 +1222,279 @@ test('Backup v3 & Responsive Mobile Guardrails: includes Bhakti Library without 
     .replace(/\/\/[^\n]*/g, '');
   assert.equal(/\bconfirm\s*\(/.test(libUiSrc), false, 'library-ui.js must use consistent in-app confirmation modals, never native confirm()');
 });
+
+/* ---------- Automatic Resource Naming, On-Device OCR, Embedded Metadata & WhatsApp Share Fix Tests ---------- */
+const rnCtx = vm.createContext({
+  BL,
+  TextDecoder,
+  TextEncoder,
+  URL,
+  Uint8Array,
+  DataView,
+  Number,
+  Math,
+  Error,
+  Promise,
+  AbortController,
+  setTimeout,
+  clearTimeout,
+});
+rnCtx.globalThis = rnCtx;
+vm.runInContext(fs.readFileSync(path.join(ROOT, 'sadhana-japa/resource-naming.js'), 'utf8'), rnCtx);
+const ResourceNaming = rnCtx.ResourceNaming;
+
+test('WhatsApp Share Cleanup (Real-Device Fix): strips bare wa.me/ links and "Photo from Justin Timmons" without mistaking user as author', () => {
+  const realWorldShare = BL.cleanSharedWhatsAppContent({
+    title: 'Photo from Justin Timmons',
+    text: 'Photo from Justin Timmons\nwa.me/18065550199\nForwarded',
+    url: 'wa.me/18065550199',
+    fileName: 'IMG-20261231-WA0001.jpg',
+    mimeType: 'image/jpeg',
+    selfNames: ['Justin Timmons', 'Justin'],
+  });
+  assert.equal(realWorldShare.strippedBoilerplate, true);
+  assert.equal(realWorldShare.excerpt, '', 'Bare wa.me/ and Photo-from-user lines must be completely stripped');
+  assert.equal(realWorldShare.url, '');
+  assert.ok(!/Justin|Timmons|Photo from|wa\.me/i.test(realWorldShare.title), `Must never use user as author or keep Photo from header; got: ${realWorldShare.title}`);
+  assert.equal(realWorldShare.titleIsGeneric, true, 'Generic image without caption must be flagged for on-device OCR auto-naming');
+  assert.equal(realWorldShare.originalFileName, 'IMG-20261231-WA0001.jpg');
+
+  // Inline bare wa.me/ inside genuine caption must be stripped while preserving the real caption & genuine URL!
+  const withRealCaption = BL.cleanSharedWhatsAppContent({
+    title: 'Video from Justin Timmons',
+    text: 'Beautiful kirtan on BG 18.66 — wa.me/18065550199\nhttps://vedabase.io/en/library/bg/18/66/',
+    fileName: 'VID-20261231-WA0002.mp4',
+    mimeType: 'video/mp4',
+    selfNames: ['Justin Timmons'],
+  });
+  assert.ok(!/wa\.me/i.test(withRealCaption.excerpt), 'Inline bare wa.me/ must be stripped from excerpt');
+  assert.ok(/Beautiful kirtan on BG 18\.66/i.test(withRealCaption.title), 'Genuine caption must be preserved as title');
+  assert.equal(withRealCaption.url, 'https://vedabase.io/en/library/bg/18/66/');
+  assert.ok(withRealCaption.scriptureRefs.includes('BG 18.66'));
+});
+
+test('On-Device OCR Cleaning & Anti-Hallucination: extracts devotional titles/refs/keywords and refuses to invent titles from low-confidence noise', () => {
+  const quoteOcr = BL.cleanOcrText(
+    '9:41\n5G\n100%\nWhatsApp\nForwarded\n"Always think of Me, become My devotee"\nBhagavad-gita 18.65 — Srila Prabhupada\nType a message',
+    86
+  );
+  assert.equal(quoteOcr.usable, true);
+  assert.ok(!/9:41|WhatsApp|Forwarded|Type a message/i.test(quoteOcr.text));
+  assert.ok(quoteOcr.scriptureRefs.includes('BG 18.65'));
+  assert.ok(quoteOcr.keywords.includes('Bhagavad-gītā'));
+  assert.ok(quoteOcr.keywords.includes('Śrīla Prabhupāda'));
+
+  const namedFromOcr = BL.proposeResourceNaming({
+    fileName: 'IMG-20261231-WA0005.jpg',
+    category: 'image',
+    ocrText: quoteOcr.text,
+    ocrConfidence: quoteOcr.confidence,
+    selfNames: ['Justin Timmons'],
+  });
+  assert.equal(namedFromOcr.sufficientEvidence, true);
+  assert.equal(namedFromOcr.source, 'ocr');
+  assert.ok(namedFromOcr.title.includes('BG 18.65'));
+  assert.ok(namedFromOcr.title.includes('Always think of Me'));
+
+  // Low-confidence / text-free darshan photo noise MUST NEVER invent a title, speaker, or verse!
+  const lowConf = BL.cleanOcrText('9:41\n5G\n||| ;;; ___ x\n~~', 28);
+  assert.equal(lowConf.usable, false);
+  const darshanFallback = BL.proposeResourceNaming({
+    fileName: 'IMG-20261231-WA0009.jpg',
+    category: 'image',
+    ocrText: '9:41\n5G\n||| ;;; ___',
+    ocrConfidence: 28,
+    selfNames: ['Justin Timmons'],
+  });
+  assert.equal(darshanFallback.sufficientEvidence, false);
+  assert.equal(darshanFallback.source, 'fallback');
+  assert.equal(darshanFallback.scriptureRefs.length, 0);
+  assert.equal(darshanFallback.speaker, '');
+  assert.equal(darshanFallback.title, 'Shared image (IMG-20261231-WA0009.jpg)');
+});
+
+test('Embedded Media & Document Metadata Parsers: ID3v2 MP3, OpusTags, MP4/M4A atoms, PNG tEXt, PDF Info/XMP & Webpage Titles', async () => {
+  // 1. Synthetic MP3 ID3v2.3 header with TIT2 + TPE1
+  const tit2Body = Buffer.concat([Buffer.from([0x03]), Buffer.from('BG 2.13 Soul Is Eternal', 'utf8')]);
+  const tpe1Body = Buffer.concat([Buffer.from([0x03]), Buffer.from('Srila Prabhupada', 'utf8')]);
+  function id3Frame(id, body) {
+    const hdr = Buffer.alloc(10);
+    hdr.write(id, 0, 4, 'latin1');
+    hdr.writeUInt32BE(body.length, 4);
+    return Buffer.concat([hdr, body]);
+  }
+  const id3Frames = Buffer.concat([id3Frame('TIT2', tit2Body), id3Frame('TPE1', tpe1Body)]);
+  const id3Hdr = Buffer.alloc(10);
+  id3Hdr.write('ID3', 0, 3, 'latin1');
+  id3Hdr[3] = 3;
+  id3Hdr[9] = id3Frames.length & 0x7f;
+  const mp3Meta = ResourceNaming.parseId3Tags(new Uint8Array(Buffer.concat([id3Hdr, id3Frames])));
+  assert.equal(mp3Meta.title, 'BG 2.13 Soul Is Eternal');
+  assert.equal(mp3Meta.artist, 'Srila Prabhupada');
+
+  // 2. Synthetic Ogg/Opus OpusTags packet
+  const vendor = Buffer.from('libopus');
+  const c1 = Buffer.from('TITLE=Mangala Arati Kirtan', 'utf8');
+  const c2 = Buffer.from('ARTIST=Mayapur Devotees', 'utf8');
+  const opusParts = [
+    Buffer.from('OpusTags', 'latin1'),
+    Buffer.alloc(4),
+    vendor,
+    Buffer.alloc(4),
+    Buffer.alloc(4),
+    c1,
+    Buffer.alloc(4),
+    c2,
+  ];
+  opusParts[1].writeUInt32LE(vendor.length, 0);
+  opusParts[3].writeUInt32LE(2, 0);
+  opusParts[4].writeUInt32LE(c1.length, 0);
+  opusParts[6].writeUInt32LE(c2.length, 0);
+  const opusMeta = ResourceNaming.parseOggOpusTags(new Uint8Array(Buffer.concat(opusParts)));
+  assert.equal(opusMeta.title, 'Mangala Arati Kirtan');
+  assert.equal(opusMeta.artist, 'Mayapur Devotees');
+
+  // 3. Synthetic MP4/M4A moov > udta > meta > ilst > ©nam + ©ART
+  function mp4Box(type, payload) {
+    const b = Buffer.alloc(8 + payload.length);
+    b.writeUInt32BE(8 + payload.length, 0);
+    b.write(type, 4, 4, 'latin1');
+    payload.copy(b, 8);
+    return b;
+  }
+  function mp4DataAtom(str) {
+    const txt = Buffer.from(str, 'utf8');
+    const body = Buffer.concat([Buffer.alloc(8), txt]);
+    return mp4Box('data', body);
+  }
+  const ilst = mp4Box('ilst', Buffer.concat([
+    mp4Box('\u00A9nam', mp4DataAtom('Srimad-Bhagavatam 1.2.6 Class')),
+    mp4Box('\u00A9ART', mp4DataAtom('HG Anjana')),
+  ]));
+  const meta = mp4Box('meta', Buffer.concat([Buffer.alloc(4), ilst]));
+  const moov = mp4Box('moov', mp4Box('udta', meta));
+  const mp4Meta = ResourceNaming.parseMp4Atoms(new Uint8Array(moov));
+  assert.equal(mp4Meta.title, 'Srimad-Bhagavatam 1.2.6 Class');
+  assert.equal(mp4Meta.artist, 'HG Anjana');
+
+  // 4. Synthetic PNG tEXt chunk
+  const pngSig = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+  const textPayload = Buffer.concat([Buffer.from('Title', 'latin1'), Buffer.from([0]), Buffer.from('Siksastakam Verse 3', 'latin1')]);
+  const chunkLen = Buffer.alloc(4);
+  chunkLen.writeUInt32BE(textPayload.length, 0);
+  const pngBuf = Buffer.concat([pngSig, chunkLen, Buffer.from('tEXt', 'latin1'), textPayload, Buffer.alloc(4)]);
+  const pngMeta = ResourceNaming.parsePngTextChunks(new Uint8Array(pngBuf));
+  assert.equal(pngMeta.title, 'Siksastakam Verse 3');
+
+  // 5. Synthetic PDF Info Dictionary
+  const pdfBuf = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Title (ISKCON Disciple Course Study Notes) /Author (Bhaktivedanta Academy) >>\nendobj\n', 'latin1');
+  const pdfMeta = ResourceNaming.parsePdfInfoFast(new Uint8Array(pdfBuf));
+  assert.equal(pdfMeta.title, 'ISKCON Disciple Course Study Notes');
+  assert.equal(pdfMeta.artist, 'Bhaktivedanta Academy');
+
+  // 6. Offline devotional URL titles + public YouTube oEmbed
+  const vbTitle = BL.titleFromKnownUrl('https://vedabase.io/en/library/bg/2/47/');
+  assert.equal(vbTitle.title, 'Bhagavad-gītā 2.47 · Vedabase');
+  assert.ok(vbTitle.scriptureRefs.includes('BG 2.47'));
+
+  const sbTitle = BL.titleFromKnownUrl('https://vedabase.io/en/library/sb/1/2/6/');
+  assert.equal(sbTitle.title, 'Śrīmad-Bhāgavatam 1.2.6 · Vedabase');
+
+  const ytTitle = await ResourceNaming.fetchPublicWebpageTitle('https://youtu.be/abc123XYZ', {
+    allowNetwork: true,
+    fetchImpl: async (ep) => {
+      assert.ok(ep.startsWith('https://www.youtube.com/oembed?url='));
+      return { ok: true, async json() { return { title: 'Chanting Hare Krishna Attentively', author_name: 'ISKCON Desire Tree' }; } };
+    },
+  });
+  assert.equal(ytTitle.title, 'Chanting Hare Krishna Attentively');
+  assert.equal(ytTitle.author, 'ISKCON Desire Tree');
+});
+
+test('Improve Library Titles (Non-Destructive): detects generic/noisy items, skips manual edits & archives, preserves filenames/Drive refs/fingerprints', () => {
+  const lib = [
+    // 1. Old real-device bug item: "Photo from Justin Timmons" + bare wa.me/ + Drive file -> flagged for cleanup & selective scan!
+    {
+      id: 'u_fp1',
+      fingerprint: 'res_fp1',
+      entityType: 'attachment',
+      title: 'Photo from Justin Timmons',
+      category: 'image',
+      sourceType: 'share_target',
+      excerpt: 'wa.me/18065550199\nBeautiful BG 9.26 offering quote',
+      url: '',
+      storageStatus: 'archived_verified',
+      status: 'saved',
+      metaJson: JSON.stringify({ attachmentName: 'IMG-20261223-WA0000.jpg', drive: { fileId: 'drv_1', name: 'IMG-20261223-WA0000.jpg' } }),
+    },
+    // 2. Generic ZIP archive entry without caption -> flagged with canScanMedia=true, mediaLocation='archive' (NO automatic download!)
+    {
+      id: 'u_fp2',
+      fingerprint: 'att_fp2',
+      entityType: 'attachment',
+      title: 'IMG-20261220-WA0004.jpg',
+      category: 'image',
+      sourceType: 'whatsapp_gita_group',
+      excerpt: '',
+      url: '',
+      storageStatus: 'archive_entry',
+      status: 'saved',
+      metaJson: JSON.stringify({ attachmentName: 'IMG-20261220-WA0004.jpg', archive: { fileId: 'zip_1', entryPath: 'media/IMG-20261220-WA0004.jpg' } }),
+    },
+    // 3. Manually edited title -> MUST ALWAYS BE SKIPPED even if short/generic-looking!
+    {
+      id: 'u_fp3',
+      fingerprint: 'res_fp3',
+      entityType: 'attachment',
+      title: 'IMG-20261220-WA9999.jpg',
+      category: 'image',
+      sourceType: 'drive',
+      excerpt: 'Custom kept',
+      storageStatus: 'archived_verified',
+      status: 'saved',
+      metaJson: JSON.stringify({ titleManuallyEdited: true, attachmentName: 'IMG-20261220-WA9999.jpg' }),
+    },
+    // 4. Already descriptive title -> skipped!
+    {
+      id: 'u_fp4',
+      fingerprint: 'res_fp4',
+      entityType: 'resource',
+      title: 'Bhagavad-gītā 18.66 Purport Notes',
+      category: 'scripture',
+      sourceType: 'manual',
+      excerpt: '',
+      storageStatus: 'cloud_only',
+      status: 'saved',
+      metaJson: '{}',
+    },
+  ];
+
+  const candidates = BL.findImprovableLibraryItems(lib, { selfNames: ['Justin Timmons'] });
+  assert.equal(candidates.length, 2, 'Only generic/noisy non-manual items should be returned');
+  assert.equal(candidates[0].item.id, 'u_fp1');
+  assert.equal(candidates[0].hasNoise, true);
+  assert.equal(candidates[0].proposal.sufficientEvidence, true);
+  assert.ok(candidates[0].proposal.title.includes('Beautiful BG 9.26 offering quote'));
+  assert.equal(candidates[0].canScanMedia, true);
+  assert.equal(candidates[0].mediaLocation, 'drive');
+
+  assert.equal(candidates[1].item.id, 'u_fp2');
+  assert.equal(candidates[1].proposal.sufficientEvidence, false, 'Must not fabricate a title when no local evidence exists');
+  assert.equal(candidates[1].canScanMedia, true);
+  assert.equal(candidates[1].mediaLocation, 'archive');
+
+  // Verify UI & SW wiring for thumbnail, auto-naming, Improve Titles tool & SW v21
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-ui.js'), 'utf8');
+  assert.ok(uiSrc.includes('id="shThumbImg"'), 'Share Review dialog must render image thumbnail');
+  assert.ok(uiSrc.includes('revokeShareThumbUrl'), 'Share thumbnail object URL must be revoked on close');
+  assert.ok(uiSrc.includes('openImproveTitlesTool'), 'Improve library titles tool must exist');
+  assert.ok(uiSrc.includes('titleManuallyEdited'), 'Manual edits must be marked and preserved');
+
+  const swSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/sw.js'), 'utf8');
+  assert.ok(swSrc.includes('./resource-naming.js'), 'sw.js must precache resource-naming.js');
+  assert.ok(swSrc.includes('sadhana-japa-v21'), 'sw.js must bump cache version to v21');
+});
+
 
 
 

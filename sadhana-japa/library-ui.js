@@ -17,7 +17,8 @@
     limit: 8,
     studyBookFilter: null,
     pendingShares: [],
-    activePreviewUrl: ''
+    activePreviewUrl: '',
+    activeShareThumbUrl: ''
   };
 
   function $(id) { return document.getElementById(id); }
@@ -27,9 +28,32 @@
     });
   }
   function getBL() { return root.BL; }
+  function getRN() { return root.ResourceNaming; }
   function getDC() { return root.DriveClient; }
   function getZR() { return root.ZipReader; }
   function getSL() { return A && A.SL; }
+
+  function getSelfNames() {
+    var names = ['justin', 'justin timmons', 'you', 'me'];
+    var Cloud = root.SadhanaCloud || null;
+    if (Cloud && Cloud.currentUser && Cloud.currentUser.displayName) {
+      var dn = String(Cloud.currentUser.displayName).trim();
+      if (dn) {
+        names.push(dn);
+        dn.split(/\s+/).forEach(function (part) {
+          if (part && part.length >= 3) names.push(part);
+        });
+      }
+    }
+    return names;
+  }
+
+  function revokeShareThumbUrl() {
+    if (ui.activeShareThumbUrl) {
+      try { URL.revokeObjectURL(ui.activeShareThumbUrl); } catch (e) {}
+      ui.activeShareThumbUrl = '';
+    }
+  }
 
   function fmtSize(bytes) {
     var b = Number(bytes || 0);
@@ -653,7 +677,11 @@
   /* ---------- Actions: Add / Import Menu ---------- */
   function openAddImportMenu() {
     var d = $('dlg'), f = $('dlgForm');
+    var BL = getBL();
     var savedFolder = getSavedArchiveFolder();
+    var improvableCount = (BL && BL.findImprovableLibraryItems)
+      ? BL.findImprovableLibraryItems(allLibraryItems(), { selfNames: getSelfNames() }).length
+      : 0;
     f.innerHTML =
       '<b>📚 Add to Private Bhakti Library</b>' +
       '<p class="small" style="margin:4px 0 10px">Large media stays in Google Drive. Per-file authorization (<code>drive.file</code>) never accesses or modifies your other Drive files.</p>' +
@@ -662,6 +690,7 @@
         '<button type="button" class="btn" id="amDriveZip">🗜️ Index a Drive WhatsApp ZIP (no full download)</button>' +
         '<button type="button" class="btn" id="amLocalImport">📄 Import local WhatsApp .txt or .zip</button>' +
         '<button type="button" class="btn" id="amManual">✍️ Add manual note, quote, or link</button>' +
+        '<button type="button" class="btn" id="amImproveTitles">✨ Improve library titles' + (improvableCount ? (' (' + improvableCount + ' generic)') : '') + '</button>' +
       '</div>' +
       '<div class="soft-card" style="margin-top:10px;padding:8px 10px">' +
         '<div class="row" style="margin:0;gap:6px">' +
@@ -678,6 +707,7 @@
     f.querySelector('#amPickDrive').onclick = function () { d.close(); handlePickDriveFiles(); };
     f.querySelector('#amDriveZip').onclick = function () { d.close(); handleIndexDriveZip(); };
     f.querySelector('#amManual').onclick = function () { d.close(); openManualAddDialog(); };
+    f.querySelector('#amImproveTitles').onclick = function () { d.close(); openImproveTitlesTool(); };
     f.querySelector('#amSetFolder').onclick = async function () {
       d.close();
       try {
@@ -1229,7 +1259,7 @@
 
   /* ---------- Stage 4: Crash-Safe, Idempotent Android Share Target Review Dialog ---------- */
   function openShareReviewDialog(rec) {
-    var BL = getBL(), DC = getDC();
+    var BL = getBL(), DC = getDC(), RN = getRN();
     if (!rec || !BL) return;
     var firstFile = (rec.files && rec.files[0]) || null;
 
@@ -1246,26 +1276,55 @@
       return;
     }
 
-    // Clean WhatsApp boilerplate & contact links while preserving genuine captions & URLs
+    var selfNames = getSelfNames();
+
+    // Clean WhatsApp boilerplate & bare/schemed wa.me contact links while preserving genuine captions & URLs
     var cleaned = BL.cleanSharedWhatsAppContent({
       title: rec.title || '',
       text: rec.text || '',
       url: rec.url || '',
       fileName: firstFile ? firstFile.name : '',
-      mimeType: firstFile ? firstFile.type : ''
+      mimeType: firstFile ? firstFile.type : '',
+      selfNames: selfNames
     });
 
     // Restore any previously entered draft values (survives OAuth retries, folder cancels, and restarts!)
+    // Also clean any stale pre-v21 draft that still held bare wa.me/ or "Photo from Justin Timmons"
+    var prevDraft = rec.draft ? Object.assign({}, rec.draft) : null;
+    if (prevDraft) {
+      if (prevDraft.excerpt && BL.stripWhatsAppShareNoise) {
+        prevDraft.excerpt = BL.stripWhatsAppShareNoise(prevDraft.excerpt, selfNames);
+      }
+      if (!prevDraft.titleManuallyEdited && prevDraft.title && BL.isGenericTitle && BL.isGenericTitle(prevDraft.title, firstFile ? firstFile.name : '')) {
+        prevDraft.title = cleaned.title;
+      }
+    }
+
     var draft = Object.assign({
       title: cleaned.title,
       category: cleaned.category,
       sourceType: 'share_target',
       excerpt: cleaned.excerpt,
-      url: cleaned.url
-    }, rec.draft || {});
+      url: cleaned.url,
+      scriptureRefs: cleaned.scriptureRefs || [],
+      keywords: cleaned.keywords || [],
+      ocrExcerpt: '',
+      ocrConfidence: 0,
+      namingSource: cleaned.titleSource || '',
+      titleManuallyEdited: false
+    }, prevDraft || {});
 
+    var titleTouched = !!draft.titleManuallyEdited;
     var alreadyVerifiedDrive = !!(rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId && rec.verifiedDriveMeta.verified);
     var savedFolder = getSavedArchiveFolder();
+    var isImageFile = !!(firstFile && firstFile.blob && (/^image\//i.test(firstFile.type || '') || /\.(?:jpe?g|png|webp|gif|bmp)$/i.test(firstFile.name || '')));
+    var isPdfFile = !!(firstFile && firstFile.blob && (/pdf/i.test(firstFile.type || '') || /\.pdf$/i.test(firstFile.name || '')));
+    var isAudioVideoFile = !!(firstFile && firstFile.blob && (/^(?:audio|video)\//i.test(firstFile.type || '') || /\.(?:mp3|m4a|opus|ogg|mp4|mov|aac)$/i.test(firstFile.name || '')));
+
+    revokeShareThumbUrl();
+    if (isImageFile && typeof URL !== 'undefined' && URL.createObjectURL) {
+      try { ui.activeShareThumbUrl = URL.createObjectURL(firstFile.blob); } catch (e) {}
+    }
 
     var d = $('dlg'), f = $('dlgForm');
     if (d.open) { try { d.close(); } catch (e) {} }
@@ -1278,10 +1337,15 @@
       ['manual', 'Personal']
     ];
 
+    var thumbHtml = ui.activeShareThumbUrl
+      ? '<div style="margin:0 0 8px;text-align:center"><img id="shThumbImg" src="' + ui.activeShareThumbUrl + '" alt="Shared image preview" style="max-width:100%;max-height:190px;object-fit:contain;border-radius:10px;border:1px solid var(--line);display:inline-block"></div>'
+      : '';
+
     var fileBannerHtml = '';
     if (alreadyVerifiedDrive) {
       fileBannerHtml =
         '<div class="soft-card" style="margin:8px 0;padding:8px 10px;border-color:var(--ok)">' +
+          thumbHtml +
           '<b style="overflow-wrap:anywhere">✓ Already verified in Google Drive</b>' +
           '<div class="small" style="overflow-wrap:anywhere">' + esc(rec.verifiedDriveMeta.name || (firstFile && firstFile.name) || 'Drive file') +
           (rec.verifiedDriveMeta.sizeBytes ? (' · ' + fmtSize(rec.verifiedDriveMeta.sizeBytes)) : '') +
@@ -1290,6 +1354,7 @@
     } else if (firstFile) {
       fileBannerHtml =
         '<div class="soft-card" style="margin:8px 0;padding:8px 10px">' +
+          thumbHtml +
           '<b style="overflow-wrap:anywhere">📎 ' + esc(firstFile.name) + '</b>' +
           '<div class="small">' + fmtSize(firstFile.size) + ' · Staged safely until verified in Drive &amp; saved</div>' +
           '<div class="row" style="margin:6px 0 0;gap:6px;align-items:center">' +
@@ -1303,15 +1368,27 @@
       ? '<div class="banner" style="margin:8px 0;padding:8px 10px"><div class="small" style="color:var(--text);overflow-wrap:anywhere"><b>Previous attempt paused:</b> ' + esc(rec.lastError) + '</div></div>'
       : '';
 
+    var canLocalScan = !!(RN && (isImageFile || isPdfFile || isAudioVideoFile));
+    var autoStatusHtml = (canLocalScan || draft.url)
+      ? '<div id="shAutoBox" class="row" style="margin:4px 0 6px;gap:6px;align-items:center;justify-content:space-between;flex-wrap:wrap">' +
+          '<div class="small" id="shAutoStatus" style="flex:1;min-width:0;overflow-wrap:anywhere">' +
+            (draft.ocrExcerpt ? '✨ Text recognized on device · edit title anytime' : (canLocalScan ? 'On-device title detection ready (private, 0 uploads)' : '')) +
+          '</div>' +
+          (canLocalScan ? '<button type="button" class="btn xs" id="shScanBtn">🔍 Scan on device</button>' : '') +
+        '</div>'
+      : '';
+
     f.innerHTML =
       '<b>📥 Save Shared Resource</b>' +
       '<div class="small" style="margin-top:4px">' +
         (cleaned.strippedBoilerplate ? 'Cleaned WhatsApp boilerplate automatically. ' : '') +
-        'Review if needed, then tap Save.' +
+        'Review or edit if needed, then tap Save.' +
       '</div>' +
       errBannerHtml +
       fileBannerHtml +
       '<label class="f"><span>Title</span><input type="text" id="shTitle" value="' + esc(draft.title) + '"></label>' +
+      autoStatusHtml +
+      '<div id="shExtractedTags" style="margin:0 0 6px"></div>' +
       '<div style="margin:6px 0">' +
         '<div class="small" style="margin-bottom:4px">Source attribution</div>' +
         '<div class="qchips" id="shSrcChips">' +
@@ -1344,9 +1421,103 @@
         '<button type="button" class="btn xs" id="shDiscard">Discard</button>' +
       '</div>';
 
-    d.onclose = null;
+    var dialogActive = true;
+    var scanAborted = false;
+    d.onclose = function () {
+      dialogActive = false;
+      scanAborted = true;
+      revokeShareThumbUrl();
+    };
     d.returnValue = '';
     d.showModal();
+
+    var titleIn = f.querySelector('#shTitle');
+    if (titleIn) {
+      titleIn.addEventListener('input', function () {
+        titleTouched = true;
+        draft.titleManuallyEdited = true;
+      });
+    }
+
+    function renderExtractedBadges() {
+      var box = f.querySelector('#shExtractedTags');
+      if (!box) return;
+      var parts = [];
+      (draft.scriptureRefs || []).slice(0, 4).forEach(function (r) {
+        parts.push('<span class="mtag">📖 ' + esc(r) + '</span>');
+      });
+      (draft.keywords || []).slice(0, 5).forEach(function (k) {
+        parts.push('<span class="mtag">' + esc(k) + '</span>');
+      });
+      box.innerHTML = parts.join('');
+    }
+    renderExtractedBadges();
+
+    // Automatic & on-demand privacy-preserving naming (never overwrites manual edits!)
+    async function runSmartNaming(forceOcr) {
+      if (!RN || !dialogActive) return;
+      var stEl = f.querySelector('#shAutoStatus');
+      var scanBtn = f.querySelector('#shScanBtn');
+      if (scanBtn) { scanBtn.disabled = true; scanBtn.textContent = 'Scanning…'; }
+      try {
+        var res = await RN.analyzeResource({
+          blob: firstFile ? firstFile.blob : null,
+          fileName: firstFile ? firstFile.name : '',
+          mimeType: firstFile ? firstFile.type : '',
+          category: f.querySelector('#shCat') ? f.querySelector('#shCat').value : draft.category,
+          caption: f.querySelector('#shText') ? f.querySelector('#shText').value : draft.excerpt,
+          url: draft.url || '',
+          currentTitle: titleIn ? titleIn.value : draft.title,
+          titleManuallyEdited: titleTouched && !forceOcr,
+          selfNames: selfNames,
+          allowOcr: true,
+          forceOcr: !!forceOcr,
+          onProgress: function (msg) {
+            if (dialogActive && !scanAborted && stEl) stEl.textContent = '🔍 ' + msg;
+          }
+        });
+        if (!dialogActive || scanAborted) return;
+
+        if (res.scriptureRefs && res.scriptureRefs.length) draft.scriptureRefs = res.scriptureRefs;
+        if (res.keywords && res.keywords.length) draft.keywords = res.keywords;
+        if (res.ocrExcerpt) {
+          draft.ocrExcerpt = res.ocrExcerpt;
+          draft.ocrConfidence = res.ocrConfidence || 0;
+        }
+        renderExtractedBadges();
+
+        if (res.sufficientEvidence && (!titleTouched || forceOcr) && titleIn && res.title) {
+          titleIn.value = res.title;
+          draft.title = res.title;
+          draft.namingSource = res.source;
+          if (stEl) stEl.textContent = '✨ Suggested (' + res.reason + ') · edit anytime';
+        } else if (res.ocrOffline) {
+          if (stEl) stEl.textContent = 'Offline — OCR needs a one-time download when online. Edit title anytime.';
+        } else if (!res.sufficientEvidence) {
+          if (stEl) stEl.textContent = 'No readable text/metadata found — keeping honest title (never invented).';
+        } else if (stEl) {
+          stEl.textContent = '✓ Preserved your title';
+        }
+      } catch (e) {
+        if (dialogActive && stEl) stEl.textContent = 'On-device scan skipped — you can edit the title manually.';
+      } finally {
+        if (dialogActive && scanBtn) {
+          scanBtn.disabled = false;
+          scanBtn.textContent = '🔍 Re-scan';
+        }
+      }
+    }
+
+    var scanBtnEl = f.querySelector('#shScanBtn');
+    if (scanBtnEl) {
+      scanBtnEl.onclick = function () { scanAborted = false; runSmartNaming(true); };
+    }
+
+    // Automatically suggest title when generic (image/PDF/audio/video/YouTube URL) without blocking the UI!
+    var isYtUrl = !!(draft.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(draft.url));
+    if (RN && !titleTouched && !draft.ocrExcerpt && ((cleaned.titleIsGeneric && (isImageFile || isPdfFile || isAudioVideoFile)) || (isYtUrl && cleaned.titleIsGeneric))) {
+      setTimeout(function () { if (dialogActive && !titleTouched) runSmartNaming(false); }, 60);
+    }
 
     // Sync source chips <-> select
     var srcSel = f.querySelector('#shSrc');
@@ -1379,7 +1550,13 @@
         category: cEl ? cEl.value : draft.category,
         sourceType: sEl ? sEl.value : draft.sourceType,
         excerpt: BL.sanitizeText(xEl ? xEl.value : draft.excerpt, 2500),
-        url: draft.url || ''
+        url: draft.url || '',
+        scriptureRefs: draft.scriptureRefs || [],
+        keywords: draft.keywords || [],
+        ocrExcerpt: draft.ocrExcerpt || '',
+        ocrConfidence: draft.ocrConfidence || 0,
+        namingSource: titleTouched ? 'manual' : (draft.namingSource || ''),
+        titleManuallyEdited: !!titleTouched
       };
     }
 
@@ -1421,6 +1598,8 @@
     }
 
     async function executeWorkflow(mode, capturedDraft) {
+      scanAborted = true;
+      revokeShareThumbUrl();
       var activeDraft = capturedDraft || captureDraft();
       var prog = showProgressModal(
         mode === 'metadata_only' ? '📚 Saving to Bhakti Library' : '☁️ Archiving to Private Bhakti Library',
@@ -1490,7 +1669,6 @@
           );
           return;
         }
-        // Show clear actionable failure dialog (preserving verifiedDriveMeta so retry never re-uploads!)
         var driveDone = !!(rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId);
         var retryNow = await inAppConfirm({
           title: driveDone ? '✓ Uploaded to Drive — Library save paused' : '⚠️ Upload interrupted',
@@ -1518,6 +1696,7 @@
     if (saveMetaBtn) saveMetaBtn.onclick = function () { executeWorkflow('metadata_only'); };
 
     f.querySelector('#shDiscard').onclick = async function () {
+      scanAborted = true;
       rec.draft = captureDraft();
       await putPendingShare(rec);
       var ok = await inAppConfirm({
@@ -1536,6 +1715,303 @@
       render();
       A.toast('Temporary share discarded');
     };
+  }
+
+  /* ---------- Non-Destructive "Improve Library Titles" Tool (Preview & Approval, Selective On-Demand Scan) ---------- */
+  function openImproveTitlesTool() {
+    var BL = getBL(), DC = getDC(), RN = getRN();
+    if (!BL) return;
+    var selfNames = getSelfNames();
+    var candidates = BL.findImprovableLibraryItems(allLibraryItems(), { selfNames: selfNames });
+
+    var d = $('dlg'), f = $('dlgForm');
+    if (d.open) { try { d.close(); } catch (e) {} }
+
+    if (!candidates.length) {
+      f.innerHTML =
+        '<b>✨ Improve Library Titles</b>' +
+        '<div class="small" style="margin:8px 0 12px;color:var(--text)">All active library titles look descriptive already (manually edited titles are always preserved). Hare Krishna 🙏</div>' +
+        '<div class="row" style="justify-content:flex-end"><button class="btn s p" value="cancel" formnovalidate>Done</button></div>';
+      d.onclose = null;
+      d.returnValue = '';
+      d.showModal();
+      return;
+    }
+
+    // Track per-row state: proposedTitle, approved checkbox, scanned status, extracted refs/keywords/ocr
+    var rows = candidates.map(function (c) {
+      var hasReadyChange = !!(c.proposal && c.proposal.changed && c.proposal.sufficientEvidence);
+      var cleanExcerpt = c.hasNoise && BL.stripWhatsAppShareNoise ? BL.stripWhatsAppShareNoise(c.item.excerpt || '', selfNames) : (c.item.excerpt || '');
+      var noiseCleanup = c.hasNoise && (cleanExcerpt !== (c.item.excerpt || ''));
+      return {
+        id: c.item.id,
+        item: c.item,
+        meta: c.meta,
+        fileName: c.fileName,
+        canScanMedia: c.canScanMedia,
+        mediaLocation: c.mediaLocation,
+        hasNoise: c.hasNoise,
+        cleanExcerpt: cleanExcerpt,
+        proposedTitle: hasReadyChange ? c.proposal.title : '',
+        reason: hasReadyChange ? c.proposal.reason : (noiseCleanup ? 'Clean WhatsApp boilerplate' : (c.canScanMedia ? 'Needs selective on-device scan' : 'Insufficient evidence — enter manually if desired')),
+        source: hasReadyChange ? c.proposal.source : '',
+        scriptureRefs: (c.proposal && c.proposal.scriptureRefs) || [],
+        keywords: (c.proposal && c.proposal.keywords) || [],
+        ocrExcerpt: (c.proposal && c.proposal.ocrExcerpt) || '',
+        ocrConfidence: 0,
+        approved: hasReadyChange || noiseCleanup,
+        scanning: false,
+        scanned: false,
+        scanNote: ''
+      };
+    });
+
+    var limit = 15;
+    var busyBatch = false;
+
+    async function scanSingleRow(row) {
+      if (!RN || !DC || !row.canScanMedia || row.scanning) return;
+      row.scanning = true;
+      row.scanNote = 'Fetching single resource on demand…';
+      renderImproveModal();
+      try {
+        var blobRes = null;
+        if (row.mediaLocation === 'drive' && row.meta.drive && row.meta.drive.fileId) {
+          blobRes = await DC.fetchStandaloneBlob(row.meta.drive.fileId);
+        } else if (row.mediaLocation === 'archive' && row.meta.archive && row.meta.archive.fileId) {
+          blobRes = await DC.extractEntryFromDriveArchive(row.meta.archive.fileId, row.meta.archive);
+        }
+        if (!blobRes || !blobRes.blob) throw new Error('Could not retrieve file for local inspection');
+
+        var res = await RN.analyzeResource({
+          blob: blobRes.blob,
+          fileName: row.fileName,
+          mimeType: blobRes.mimeType || (blobRes.meta && blobRes.meta.mimeType) || row.meta.mimeType || '',
+          category: row.item.category,
+          caption: row.cleanExcerpt,
+          accompanyingText: row.meta.accompanyingText || '',
+          url: row.item.url || '',
+          currentTitle: row.item.title,
+          selfNames: selfNames,
+          allowOcr: true,
+          forceOcr: row.item.category === 'image',
+          onProgress: function (msg) {
+            row.scanNote = msg;
+            var el = f.querySelector('[data-imp-note="' + CSS.escape(row.id) + '"]');
+            if (el) el.textContent = msg;
+          }
+        });
+        row.scanned = true;
+        if (res.sufficientEvidence && res.title && res.title !== row.item.title) {
+          row.proposedTitle = res.title;
+          row.reason = res.reason;
+          row.source = res.source;
+          row.scriptureRefs = res.scriptureRefs || [];
+          row.keywords = res.keywords || [];
+          row.ocrExcerpt = res.ocrExcerpt || '';
+          row.ocrConfidence = res.ocrConfidence || 0;
+          row.approved = true;
+          row.scanNote = '✓ ' + res.reason;
+        } else {
+          row.scanNote = res.ocrOffline ? 'Offline — connect once for on-device OCR' : 'No readable title/text found (kept untouched)';
+        }
+      } catch (err) {
+        if (isDriveAuthError(err)) {
+          row.scanning = false;
+          row.scanNote = 'Drive authorization needed';
+          showDriveAuthRecovery(err, function () { openImproveTitlesTool(); });
+          return;
+        }
+        row.scanNote = (err && err.message) || 'Could not inspect right now';
+      } finally {
+        row.scanning = false;
+        renderImproveModal();
+      }
+    }
+
+    async function fetchYoutubeTitlesForRows() {
+      if (!RN || busyBatch) return;
+      var ytRows = rows.filter(function (r) {
+        return !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url);
+      }).slice(0, 10);
+      if (!ytRows.length) { A.toast('No generic YouTube links waiting for titles'); return; }
+      busyBatch = true;
+      renderImproveModal();
+      var found = 0;
+      for (var i = 0; i < ytRows.length; i++) {
+        var r = ytRows[i];
+        try {
+          var wm = await RN.fetchPublicWebpageTitle(r.item.url, { allowNetwork: true });
+          if (wm && wm.title) {
+            var prop = BL.proposeResourceNaming({
+              currentTitle: r.item.title,
+              webpageTitle: wm.title,
+              webpageAuthor: wm.author || '',
+              url: r.item.url,
+              category: r.item.category,
+              selfNames: selfNames
+            });
+            if (prop.sufficientEvidence && prop.title) {
+              r.proposedTitle = prop.title;
+              r.reason = 'YouTube title';
+              r.source = 'youtube_oembed';
+              r.scriptureRefs = prop.scriptureRefs || [];
+              r.keywords = prop.keywords || [];
+              r.approved = true;
+              found++;
+            }
+          }
+        } catch (e) {}
+      }
+      busyBatch = false;
+      renderImproveModal();
+      A.toast(found ? ('Found ' + found + ' YouTube title' + (found === 1 ? '' : 's') + ' for review') : 'Could not fetch YouTube titles right now');
+    }
+
+    function renderImproveModal() {
+      var shown = rows.slice(0, limit);
+      var readyCount = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
+      var ytPending = rows.filter(function (r) { return !r.proposedTitle && r.item.url && /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/i.test(r.item.url); }).length;
+      var mediaScanCount = rows.filter(function (r) { return r.canScanMedia && !r.scanned; }).length;
+
+      f.innerHTML =
+        '<b>✨ Improve Library Titles</b>' +
+        '<div class="small" style="margin:4px 0 8px">Found <b>' + rows.length + '</b> generic or noisy title' + (rows.length === 1 ? '' : 's') + '. Manually edited titles, original filenames, Drive links, and fingerprints are always preserved. Nothing changes until you approve.</div>' +
+        '<div class="row" style="margin:0 0 8px;justify-content:flex-start;flex-wrap:wrap;gap:6px">' +
+          (ytPending ? '<button type="button" class="btn xs" id="impYtBtn"' + (busyBatch ? ' disabled' : '') + '>🌐 Fetch YouTube titles (' + ytPending + ')</button>' : '') +
+          (mediaScanCount ? '<button type="button" class="btn xs" id="impScanTopBtn"' + (busyBatch ? ' disabled' : '') + '>🔍 Scan next 3 on device</button>' : '') +
+        '</div>' +
+        '<div style="max-height:46vh;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:6px 8px">' +
+          shown.map(function (r, idx) {
+            var cm = BL.CATEGORY_META[r.item.category] || { icon: '📝' };
+            return '<div style="padding:7px 0;border-bottom:1px solid var(--line-soft)">' +
+              '<label class="chk" style="min-height:30px;font-size:13px;align-items:flex-start">' +
+                '<input type="checkbox" data-imp-chk="' + idx + '"' + (r.approved ? ' checked' : '') + '>' +
+                '<span style="flex:1;min-width:0;overflow-wrap:anywhere">' +
+                  '<div class="small" style="opacity:.8">Current: ' + cm.icon + ' ' + esc(r.item.title) + '</div>' +
+                  '<input type="text" data-imp-in="' + idx + '" value="' + esc(r.proposedTitle) + '" placeholder="Leave blank to keep current, or type/scan a better title…" style="margin-top:4px;min-height:36px;font-size:13.5px">' +
+                  '<div class="small" style="margin-top:3px" data-imp-note="' + esc(r.id) + '">' + esc(r.scanNote || r.reason) + '</div>' +
+                '</span>' +
+              '</label>' +
+              (r.canScanMedia
+                ? '<div class="row" style="margin:4px 0 0 34px;justify-content:flex-start;gap:6px">' +
+                    '<button type="button" class="btn xs" data-imp-scan="' + idx + '"' + (r.scanning || busyBatch ? ' disabled' : '') + '>' +
+                      (r.scanning ? 'Scanning…' : (r.scanned ? '🔍 Re-scan on device' : ('🔍 Scan on device (' + (r.mediaLocation === 'archive' ? 'single ZIP entry' : 'Drive file') + ')'))) +
+                    '</button>' +
+                  '</div>'
+                : '') +
+            '</div>';
+          }).join('') +
+          (rows.length > limit ? '<div class="row" style="justify-content:center;margin:6px 0"><button type="button" class="btn xs" id="impMoreBtn">Show more (' + (rows.length - limit) + ' remaining)</button></div>' : '') +
+        '</div>' +
+        '<div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+          '<button class="btn s" value="cancel" formnovalidate>Close</button>' +
+          '<button type="button" class="btn s p" id="impApplyBtn"' + (readyCount === 0 || busyBatch ? ' disabled' : '') + '>✓ Apply ' + readyCount + ' approved</button>' +
+        '</div>';
+
+      var ytBtn = f.querySelector('#impYtBtn');
+      if (ytBtn) ytBtn.onclick = fetchYoutubeTitlesForRows;
+      var scanTopBtn = f.querySelector('#impScanTopBtn');
+      if (scanTopBtn) {
+        scanTopBtn.onclick = async function () {
+          var targets = rows.filter(function (r) { return r.canScanMedia && !r.scanned; }).slice(0, 3);
+          busyBatch = true;
+          renderImproveModal();
+          for (var i = 0; i < targets.length; i++) {
+            await scanSingleRow(targets[i]);
+          }
+          busyBatch = false;
+          renderImproveModal();
+        };
+      }
+      var moreBtn = f.querySelector('#impMoreBtn');
+      if (moreBtn) moreBtn.onclick = function () { limit += 15; renderImproveModal(); };
+
+      f.querySelectorAll('[data-imp-chk]').forEach(function (chk) {
+        chk.onchange = function () {
+          var idx = parseInt(chk.dataset.impChk, 10);
+          if (rows[idx]) rows[idx].approved = chk.checked;
+          var cnt = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
+          var ab = f.querySelector('#impApplyBtn');
+          if (ab) { ab.disabled = cnt === 0 || busyBatch; ab.textContent = '✓ Apply ' + cnt + ' approved'; }
+        };
+      });
+      f.querySelectorAll('[data-imp-in]').forEach(function (inp) {
+        inp.oninput = function () {
+          var idx = parseInt(inp.dataset.impIn, 10);
+          if (!rows[idx]) return;
+          rows[idx].proposedTitle = inp.value;
+          rows[idx].source = 'manual';
+          if (inp.value.trim()) rows[idx].approved = true;
+          var chk = f.querySelector('[data-imp-chk="' + idx + '"]');
+          if (chk && inp.value.trim()) chk.checked = true;
+          var cnt = rows.filter(function (r) { return r.approved && (r.proposedTitle.trim() || r.hasNoise); }).length;
+          var ab = f.querySelector('#impApplyBtn');
+          if (ab) { ab.disabled = cnt === 0 || busyBatch; ab.textContent = '✓ Apply ' + cnt + ' approved'; }
+        };
+      });
+      f.querySelectorAll('[data-imp-scan]').forEach(function (btn) {
+        btn.onclick = function () {
+          var idx = parseInt(btn.dataset.impScan, 10);
+          if (rows[idx]) scanSingleRow(rows[idx]);
+        };
+      });
+
+      f.querySelector('#impApplyBtn').onclick = async function () {
+        var toUpdate = [];
+        rows.forEach(function (r) {
+          if (!r.approved) return;
+          var nextTitle = BL.sanitizeText(r.proposedTitle, 220);
+          var excerptChanged = r.hasNoise && r.cleanExcerpt !== (r.item.excerpt || '');
+          if (!nextTitle && !excerptChanged) return;
+
+          var meta = BL.parseItemMeta(r.item);
+          if (r.fileName && !meta.attachmentName) meta.attachmentName = r.fileName;
+          if (r.source === 'manual') meta.titleManuallyEdited = true;
+          if (r.source) meta.namingSource = r.source;
+          if (r.ocrExcerpt) {
+            meta.ocr = { text: r.ocrExcerpt.slice(0, 800), confidence: r.ocrConfidence || 0, keywords: (r.keywords || []).slice(0, 8) };
+          }
+          var refSet = {}, mergedRefs = [];
+          (r.item.scriptureRefs || []).concat(r.scriptureRefs || []).forEach(function (rf) {
+            if (rf && !refSet[rf] && mergedRefs.length < 16) { refSet[rf] = true; mergedRefs.push(rf); }
+          });
+          var tagSet = {}, mergedTags = [];
+          (r.item.tags || []).concat(r.keywords || []).forEach(function (tg) {
+            var ct = BL.sanitizeText(tg, 36);
+            if (ct && !tagSet[ct.toLowerCase()] && mergedTags.length < 16) { tagSet[ct.toLowerCase()] = true; mergedTags.push(ct); }
+          });
+
+          toUpdate.push(Object.assign({}, r.item, {
+            title: nextTitle || r.item.title,
+            excerpt: excerptChanged ? r.cleanExcerpt : (r.item.excerpt || (r.ocrExcerpt ? r.ocrExcerpt.slice(0, 500) : '')),
+            scriptureRefs: mergedRefs,
+            tags: mergedTags,
+            metaJson: JSON.stringify(meta)
+          }));
+        });
+
+        if (!toUpdate.length) return;
+        var ab = f.querySelector('#impApplyBtn');
+        ab.disabled = true;
+        ab.textContent = 'Saving…';
+        try {
+          await A.saveLibraryBatch(toUpdate);
+          d.close();
+          render();
+          A.toast('Improved ' + toUpdate.length + ' library title' + (toUpdate.length === 1 ? '' : 's') + ' 🙏');
+        } catch (err) {
+          ab.disabled = false;
+          ab.textContent = 'Retry save';
+          A.toast((err && err.message) || 'Could not save improvements right now');
+        }
+      };
+    }
+
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+    renderImproveModal();
   }
 
   /* ---------- Manual Add, Non-Destructive Edit/Reclassify & Ecosystem Bridges ---------- */
@@ -1560,10 +2036,12 @@
         var cat = f.querySelector('#mlCat').value;
         var sender = BL.sanitizeText(f.querySelector('#mlSender').value, 80);
         var refs = BL.extractScriptureRefs(title + ' ' + body);
+        var urlMeta = (!title && url && BL.titleFromKnownUrl) ? BL.titleFromKnownUrl(url) : null;
+        var finalTitle = title || (urlMeta && urlMeta.title) || (url ? 'Saved devotional link' : body.slice(0, 70));
         var item = {
-          fingerprint: BL.fingerprintResource({ sourceType: 'manual', url: url, title: title || body.slice(0, 60), excerpt: body }),
+          fingerprint: BL.fingerprintResource({ sourceType: 'manual', url: url, title: finalTitle, excerpt: body }),
           entityType: 'resource',
-          title: title || (url ? 'Saved devotional link' : body.slice(0, 70)),
+          title: finalTitle,
           category: cat,
           sourceType: 'manual',
           sourceLabel: 'Personal Library',
@@ -1573,12 +2051,12 @@
           excerpt: body,
           url: url,
           scriptureRefs: refs,
-          tags: [cat],
+          tags: [cat].concat(BL.extractKeywordsFromText ? BL.extractKeywordsFromText(finalTitle + ' ' + body, 5) : []),
           storageStatus: 'cloud_only',
           status: 'saved',
           favorite: false,
           notes: '',
-          metaJson: '{}'
+          metaJson: JSON.stringify(title ? { titleManuallyEdited: true } : {})
         };
         await A.saveLibraryItem(item);
         render();
@@ -1609,9 +2087,11 @@
       return;
     }
     var sm = BL.displayStorageStatus(it);
+    var curMeta = BL.parseItemMeta(it);
+    var origName = curMeta.attachmentName || (curMeta.drive && curMeta.drive.name) || '';
     A.dialog(
       '<b style="overflow-wrap:anywhere">Edit · ' + esc(it.title.slice(0, 80)) + '</b>' +
-      '<div class="small" style="margin:4px 0 8px">Storage: <b>' + esc(sm.label) + '</b></div>' +
+      '<div class="small" style="margin:4px 0 8px">Storage: <b>' + esc(sm.label) + '</b>' + (origName ? (' · File: ' + esc(origName)) : '') + '</div>' +
       '<label class="f"><span>Title</span><input type="text" id="elTitle" value="' + esc(it.title) + '"></label>' +
       '<div class="grid2">' +
         '<label class="f"><span>Category</span><select id="elCat">' +
@@ -1639,14 +2119,21 @@
           return;
         }
         var newSrc = f.querySelector('#elSrc').value;
+        var newTitle = BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title;
+        var nextMeta = Object.assign({}, curMeta);
+        if (newTitle !== it.title) {
+          nextMeta.titleManuallyEdited = true;
+          nextMeta.namingSource = 'manual';
+        }
         var upd = Object.assign({}, it, {
-          title: BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title,
+          title: newTitle,
           category: f.querySelector('#elCat').value,
           sourceType: newSrc,
           sourceLabel: BL.SOURCE_LABELS[newSrc] || it.sourceLabel,
           status: f.querySelector('#elStatus').value,
           url: BL.safeHref(f.querySelector('#elUrl').value),
-          notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500)
+          notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500),
+          metaJson: JSON.stringify(nextMeta)
         });
         await A.saveLibraryItem(upd);
         render();
@@ -1778,6 +2265,7 @@
     getSavedArchiveFolder: getSavedArchiveFolder,
     chooseArchiveFolder: chooseArchiveFolder,
     resetArchiveFolder: resetArchiveFolder,
+    openImproveTitlesTool: openImproveTitlesTool,
     isDriveAuthError: isDriveAuthError,
     showDriveAuthRecovery: showDriveAuthRecovery
   };

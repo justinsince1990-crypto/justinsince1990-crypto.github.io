@@ -993,14 +993,31 @@
         '</select></label>' +
       '</div>' +
       '<label class="f"><span>Text / caption</span><textarea id="shText" style="min-height:75px;font-family:var(--sans)">' + esc(combinedText) + '</textarea></label>' +
+      (!firstFile ? '<input type="file" id="shAttachIn" class="hide">' : '') +
       '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">' +
-        (firstFile ? '<button type="button" class="btn s p" id="shUploadDrive">☁️ Upload to Drive &amp; save</button>' : '') +
+        (firstFile ? '<button type="button" class="btn s p" id="shUploadDrive">☁️ Upload to Drive &amp; save</button>' : '<button type="button" class="btn s" id="shAttachBtn">📎 Attach file</button>') +
         '<button type="button" class="btn s' + (firstFile ? '' : ' p') + '" id="shSaveMeta">' + (firstFile ? 'Save metadata (upload later)' : 'Save to Library') + '</button>' +
         '<button type="button" class="btn xs" id="shDiscard">Discard share</button>' +
       '</div>';
     d.onclose = null;
     d.returnValue = '';
     d.showModal();
+
+    var attachBtn = f.querySelector('#shAttachBtn');
+    var attachIn = f.querySelector('#shAttachIn');
+    if (attachBtn && attachIn) {
+      attachBtn.onclick = function () { attachIn.click(); };
+      attachIn.onchange = function () {
+        var picked = attachIn.files && attachIn.files[0];
+        if (!picked) return;
+        d.close();
+        openShareReviewDialog(Object.assign({}, rec, {
+          title: f.querySelector('#shTitle').value || rec.title,
+          text: f.querySelector('#shText').value || rec.text,
+          files: [{ name: picked.name, type: picked.type || 'application/octet-stream', size: picked.size, blob: picked }]
+        }));
+      };
+    }
 
     async function saveRecord(driveMeta, storageStatus) {
       var title = BL.sanitizeText(f.querySelector('#shTitle').value, 220) || defTitle;

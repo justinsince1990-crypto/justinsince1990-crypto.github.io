@@ -27,9 +27,7 @@ app.get('/', (_req, res) => {
 const staticOpts = {
   etag: true,
   setHeaders(res, filePath) {
-    if (filePath.endsWith('sw.js')) {
-      res.setHeader('Cache-Control', 'no-cache');
-    } else if (filePath.endsWith('.html')) {
+    if (filePath.endsWith('sw.js') || filePath.endsWith('.html') || filePath.endsWith('.webmanifest')) {
       res.setHeader('Cache-Control', 'no-cache');
     }
   },

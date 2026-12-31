@@ -417,18 +417,43 @@ test('Static syntax, SW cache isolation, Share Target & privacy invariants acros
   assert.ok(sjSw.includes('./library-ui.js'));
   assert.ok(sjSw.includes('./icon-192.png'));
   assert.ok(sjSw.includes('./icon-512.png'));
+  assert.ok(sjSw.includes('./icon-maskable-192.png'));
+  assert.ok(sjSw.includes('./icon-maskable-512.png'));
   assert.ok(sjSw.includes('/share-target'));
+  assert.ok(sjSw.includes(".endsWith('.webmanifest')"), 'Sadhana Japa SW must serve manifest network-first');
   assert.ok(dcSw.includes("var PREFIX = 'disciple-course-'"));
+  assert.ok(dcSw.includes(".endsWith('.webmanifest')"), 'Disciple Course SW must serve manifest network-first');
 
-  // Manifest must declare WebAPK PNG icons and Android Share Target
-  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'sadhana-japa/manifest.webmanifest'), 'utf8'));
-  assert.equal(manifest.share_target.action, './share-target');
-  assert.equal(manifest.share_target.method, 'POST');
-  assert.equal(manifest.share_target.enctype, 'multipart/form-data');
-  assert.ok(manifest.icons.some((ic) => ic.src === 'icon-192.png' && ic.sizes === '192x192'));
-  assert.ok(manifest.icons.some((ic) => ic.src === 'icon-512.png' && ic.sizes === '512x512'));
-  assert.ok(fs.existsSync(path.join(ROOT, 'sadhana-japa/icon-192.png')));
-  assert.ok(fs.existsSync(path.join(ROOT, 'sadhana-japa/icon-512.png')));
+  // Manifests MUST have distinct resolved manifest IDs on the same origin (W3C id resolves against origin, not subpath!)
+  const ORIGIN = 'https://justinsince1990-crypto.github.io';
+  const sjManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'sadhana-japa/manifest.webmanifest'), 'utf8'));
+  const dcManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'disciple-course/manifest.webmanifest'), 'utf8'));
+  const sjResolvedId = new URL(sjManifest.id, ORIGIN).href;
+  const dcResolvedId = new URL(dcManifest.id, ORIGIN).href;
+  assert.equal(sjResolvedId, `${ORIGIN}/sadhana-japa/`);
+  assert.equal(dcResolvedId, `${ORIGIN}/disciple-course/`);
+  assert.notEqual(sjResolvedId, dcResolvedId, 'Sadhana Japa and Disciple Course MUST NEVER share the same resolved manifest ID');
+
+  // WebAPK icon validity: PNG-only 192/512 with separate any & maskable entries (zero SVG sizes:any -> Chromium #40925759)
+  for (const [dir, m] of [['sadhana-japa', sjManifest], ['disciple-course', dcManifest]]) {
+    assert.equal(m.icons.some((ic) => ic.type === 'image/svg+xml' || ic.sizes === 'any'), false, `${dir} manifest must not include SVG/sizes:any icons`);
+    assert.equal(m.icons.some((ic) => String(ic.purpose || '').includes(' ')), false, `${dir} manifest must keep any and maskable purposes separate`);
+    for (const [sz, purp] of [['192x192', 'any'], ['512x512', 'any'], ['192x192', 'maskable'], ['512x512', 'maskable']]) {
+      const hit = m.icons.find((ic) => ic.sizes === sz && ic.purpose === purp && ic.type === 'image/png');
+      assert.ok(hit, `${dir} manifest missing ${sz} ${purp} PNG icon`);
+      const diskPath = path.join(ROOT, hit.src.replace(/^\//, ''));
+      assert.ok(fs.existsSync(diskPath), `Missing PNG file on disk: ${hit.src}`);
+    }
+  }
+
+  // Share Target validity: action inside scope, POST multipart/form-data, no */* wildcard
+  assert.equal(sjManifest.share_target.action, '/sadhana-japa/share-target');
+  assert.ok(sjManifest.share_target.action.startsWith(sjManifest.scope));
+  assert.equal(sjManifest.share_target.method, 'POST');
+  assert.equal(sjManifest.share_target.enctype, 'multipart/form-data');
+  const acceptList = sjManifest.share_target.params.files[0].accept;
+  assert.equal(acceptList.includes('*/*'), false, 'Share target accept must not use */*');
+  assert.ok(acceptList.includes('audio/*') && acceptList.includes('video/*') && acceptList.includes('image/*') && acceptList.includes('application/pdf') && acceptList.includes('application/zip'));
 
   // Strictly drive.file scope only — NEVER broad drive or drive.readonly scopes anywhere in source!
   const cloudSrc = fs.readFileSync(path.join(ROOT, 'src/cloud-sync.js'), 'utf8');

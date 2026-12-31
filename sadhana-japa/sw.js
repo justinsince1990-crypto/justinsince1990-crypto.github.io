@@ -1,5 +1,5 @@
 /* Sadhana Japa service worker: cache-first, offline-ready, plus Android Web Share Target POST staging. */
-var CACHE = 'sadhana-japa-v18';
+var CACHE = 'sadhana-japa-v19';
 var PREFIX = 'sadhana-japa-';
 var LEGACY = 'sadhana-japa-v1';
 var SHARE_DB = 'sjShareInbox.v1';
@@ -17,6 +17,8 @@ var FILES = [
   './icon.svg',
   './icon-192.png',
   './icon-512.png',
+  './icon-maskable-192.png',
+  './icon-maskable-512.png',
   '../shared/cloud-sync.js'
 ];
 
@@ -112,13 +114,15 @@ self.addEventListener('fetch', function (e) {
 
   if (e.request.method !== 'GET') return;
 
-  if (e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html')) {
-    e.respondWith(fetch(e.request).then(function (resp) {
+  if (e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('.html') || url.pathname.endsWith('.webmanifest')) {
+    e.respondWith(fetch(e.request, url.pathname.endsWith('.webmanifest') ? { cache: 'no-cache' } : undefined).then(function (resp) {
       var copy = resp.clone();
       caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
       return resp;
     }).catch(function () {
-      return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('./index.html'); });
+      return caches.match(e.request, { ignoreSearch: true }).then(function (r) {
+        return r || (url.pathname.endsWith('.webmanifest') ? Response.error() : caches.match('./index.html'));
+      });
     }));
     return;
   }

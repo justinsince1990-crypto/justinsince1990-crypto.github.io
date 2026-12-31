@@ -385,18 +385,48 @@
     return out;
   }
 
-  // ---- Phase 3: Versioned Backup Preview & Obsidian Exports ----
-  function buildVersionedBackup(state) {
+  // ---- Phase 3 / Bhakti Library: Versioned Backup Preview & Obsidian Exports ----
+  function sanitizeBackupLibraryItem(it) {
+    if (!it || typeof it !== 'object' || !it.fingerprint || it.legacyId) return null;
+    return {
+      fingerprint: String(it.fingerprint).slice(0, 80),
+      entityType: it.entityType || 'resource',
+      title: String(it.title || 'Saved resource').slice(0, 220),
+      category: it.category || 'note',
+      sourceType: it.sourceType || 'manual',
+      sourceLabel: String(it.sourceLabel || '').slice(0, 120),
+      sender: String(it.sender || '').slice(0, 80),
+      originDate: String(it.originDate || '').slice(0, 16),
+      originTimestamp: Number(it.originTimestamp || 0),
+      excerpt: String(it.excerpt || '').slice(0, 2500),
+      url: String(it.url || '').slice(0, 1000),
+      scriptureRefs: Array.isArray(it.scriptureRefs) ? it.scriptureRefs.slice(0, 12) : [],
+      tags: Array.isArray(it.tags) ? it.tags.slice(0, 12) : [],
+      storageStatus: it.storageStatus || 'cloud_only',
+      status: it.status || 'saved',
+      favorite: !!it.favorite,
+      notes: String(it.notes || '').slice(0, 1500),
+      metaJson: typeof it.metaJson === 'string' ? it.metaJson.slice(0, 8000) : JSON.stringify(it.meta || {}).slice(0, 8000),
+      createdAt: Number(it.createdAt || 0)
+    };
+  }
+
+  function buildVersionedBackup(state, libraryItems) {
+    var lib = Array.isArray(libraryItems)
+      ? libraryItems.map(sanitizeBackupLibraryItem).filter(Boolean)
+      : [];
     return {
       schema: 'sadhana-japa-backup',
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
       includesLocalAudio: false,
+      includesBhaktiLibrary: true,
+      bhaktiLibrary: lib,
       data: state
     };
   }
 
-  function parseAndPreviewBackup(jsonStr, currentState) {
+  function parseAndPreviewBackup(jsonStr, currentState, currentLibraryItems) {
     var raw;
     try { raw = JSON.parse(jsonStr); } catch (e) { return { ok: false, error: 'Not valid JSON.' }; }
     var data = (raw && raw.schema === 'sadhana-japa-backup' && raw.data) ? raw.data : raw;
@@ -408,6 +438,24 @@
     var newDays = incKeys.filter(function (k) { return !curHist[k]; }).length;
     var overlapDays = incKeys.length - newDays;
     var qCount = Array.isArray(data.anjana) ? data.anjana.length : 0;
+
+    var rawLib = Array.isArray(raw && raw.bhaktiLibrary)
+      ? raw.bhaktiLibrary.map(sanitizeBackupLibraryItem).filter(Boolean)
+      : [];
+    // Deduplicate within backup by fingerprint
+    var seenInBackup = {};
+    var cleanLib = [];
+    rawLib.forEach(function (it) {
+      if (!seenInBackup[it.fingerprint]) {
+        seenInBackup[it.fingerprint] = true;
+        cleanLib.push(it);
+      }
+    });
+    var curFps = {};
+    (currentLibraryItems || []).forEach(function (it) { if (it && it.fingerprint) curFps[it.fingerprint] = true; });
+    var newLibCount = cleanLib.filter(function (it) { return !curFps[it.fingerprint]; }).length;
+    var overlapLibCount = cleanLib.length - newLibCount;
+
     return {
       ok: true,
       schemaVersion: raw.schemaVersion || 1,
@@ -416,6 +464,10 @@
       newDays: newDays,
       overlapDays: overlapDays,
       questionCount: qCount,
+      libraryCount: cleanLib.length,
+      newLibraryCount: newLibCount,
+      overlapLibraryCount: overlapLibCount,
+      bhaktiLibrary: cleanLib,
       todayDate: data.today.date,
       data: data
     };

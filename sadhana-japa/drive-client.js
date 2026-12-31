@@ -340,6 +340,31 @@
     return meta;
   }
 
+  // Revalidate access to a remembered private Drive destination folder under strict drive.file scope
+  async function verifyFolderAccess(folderId) {
+    if (!folderId) return { ok: false, reason: 'missing' };
+    var verified = await verifyAccountAndQuota(0);
+    var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(folderId) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)';
+    var resp = await fetch(url, { headers: { Authorization: 'Bearer ' + verified.token } });
+    if (resp.status === 401) {
+      var Cloud = getCloud();
+      if (Cloud && Cloud.clearDriveToken) Cloud.clearDriveToken();
+      return { ok: false, reason: 'expired' };
+    }
+    if (resp.status === 403 || resp.status === 404) {
+      return { ok: false, reason: 'no_access' };
+    }
+    if (!resp.ok) return { ok: false, reason: 'http_' + resp.status };
+    var data = await resp.json();
+    if (!data || data.trashed || data.mimeType !== 'application/vnd.google-apps.folder') {
+      return { ok: false, reason: 'invalid_folder' };
+    }
+    if (data.capabilities && data.capabilities.canAddChildren === false) {
+      return { ok: false, reason: 'read_only' };
+    }
+    return { ok: true, id: data.id, name: data.name || 'Bhakti Archive' };
+  }
+
   // On-demand random-access fetch of ONE entry inside a Drive ZIP archive (never downloads full archive!)
   async function extractEntryFromDriveArchive(archiveFileId, entryMeta, opts) {
     var ZipReader = root.ZipReader;
@@ -383,6 +408,7 @@
   var DriveClient = {
     CHUNK_SIZE: CHUNK_SIZE,
     verifyAccountAndQuota: verifyAccountAndQuota,
+    verifyFolderAccess: verifyFolderAccess,
     fetchFileMetadata: fetchFileMetadata,
     pickFiles: pickFiles,
     uploadFileResumable: uploadFileResumable,

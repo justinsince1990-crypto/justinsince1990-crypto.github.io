@@ -154,17 +154,18 @@ body.zen.dim #zenBar{opacity:.65}
 .btn.s{padding:6px 11px;min-height:36px;font-size:13.5px;border-radius:11px}
 .btn.xs{padding:4px 9px;min-height:30px;font-size:12.5px;border-radius:9px}
 .btn.p{background:var(--saf);border-color:var(--saf);color:var(--onSaf);font-weight:600}
-.btn.warn{border-color:#783d3d;color:#f3baba}
-html[data-theme=day] .btn.warn{border-color:#c98989;color:#8e2a2a}
+.btn.warn,.btn.d{border-color:#783d3d;color:#f3baba}
+html[data-theme=day] .btn.warn,html[data-theme=day] .btn.d{border-color:#c98989;color:#8e2a2a}
 
 .chk{display:flex;align-items:center;gap:12px;font-size:16px;min-height:42px;cursor:pointer}
 .chk input{width:24px;height:24px;accent-color:var(--saf);flex:none}
-input[type=text],input[type=number],input[type=date],input[type=time],select,textarea{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:9px 11px;min-height:42px;width:100%}
+input[type=text],input[type=number],input[type=date],input[type=time],input[type=url],input[type=search],select,textarea{background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:9px 11px;min-height:42px;width:100%;max-width:100%;box-sizing:border-box;color:var(--text)}
 input::placeholder,textarea::placeholder{color:var(--mute);opacity:.78}
 textarea{color:var(--text);font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:110px}
-label.f{display:block;margin:8px 0}
+label.f{display:block;margin:8px 0;min-width:0}
 label.f span{display:block;font-size:12.5px;color:var(--mute);margin-bottom:4px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid2>*{min-width:0}
 .seg{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:none;border-radius:9px;padding:8px 4px;min-height:40px;font-size:13.5px;color:var(--mute)}
 .seg button.on{background:var(--saf);color:var(--onSaf);font-weight:600}
@@ -329,8 +330,13 @@ nav button svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width
 nav button.on{color:var(--saf2);font-weight:600}
 nav button.on svg{transform:translateY(-1px)}
 
-dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(92vw,440px);padding:18px;box-shadow:var(--shadow)}
+html,body{overflow-x:clip}
+.card,.jentry,.soft-card,.banner,dialog{overflow-wrap:anywhere;word-break:break-word}
+.jentry a,.card a{overflow-wrap:anywhere;word-break:break-word}
+dialog{position:fixed;inset:0;margin:auto;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:20px;width:min(calc(100vw - 24px),440px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;box-sizing:border-box;padding:16px;box-shadow:var(--shadow)}
+dialog form{min-width:0;max-width:100%}
 dialog::backdrop{background:rgba(0,0,0,.64);backdrop-filter:blur(3px)}
+@media (max-width:440px){dialog .grid2{grid-template-columns:1fr}}
 .toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--card);border:1px solid var(--line);color:var(--text);padding:10px 16px;border-radius:13px;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center;z-index:10;box-shadow:var(--shadow)}
 .toast.on{opacity:1}
 body.has-mini .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
@@ -768,6 +774,15 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
       <p class="small">Your sadhana history lives in the cloud. Only a tiny active-round safety checkpoint (&lt; 2 KB) stays on your phone. Prayer audio can be streamed via link (0 KB on phone) or kept locally. <span id="auUsage"></span> <span id="devStoreEst"></span></p>
       <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px"><button class="btn s" id="clearLocalStorageBtn" type="button">🧹 Clear local audio &amp; caches</button></div>
     </div>
+    <div class="card" id="driveFolderCard">
+      <b>📁 Private Drive Archive Folder</b>
+      <p class="small">Default Google Drive folder for Bhakti Library uploads &amp; Android shares (uses per-file <code>drive.file</code> access only; never saves silently to Drive root).</p>
+      <div class="small" style="margin:4px 0 8px">Current folder: <b id="sDriveFolderName">Not set yet</b></div>
+      <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:6px">
+        <button class="btn s p" id="sDriveFolderBtn" type="button">Choose / Change folder</button>
+        <button class="btn s hide" id="sDriveFolderReset" type="button">Reset</button>
+      </div>
+    </div>
     <div class="card" id="obsidianCard">
       <b>📝 Obsidian Bhakti Study Exports</b>
       <p class="small">Export clean Markdown files with YAML frontmatter and <code>[[wikilinks]]</code> for your existing vault. Never overwrites existing notes.</p>
@@ -781,7 +796,7 @@ footer{text-align:center;font-family:var(--serif);color:var(--saf2);opacity:.78;
     </div>
     <div class="card">
       <b>Backup (versioned JSON)</b>
-      <p class="small">Versioned JSON backups include your rounds, notes, guidance, and settings—never local on-device prayer audio. Imports show a preview first.</p>
+      <p class="small">Versioned JSON backups include your rounds, notes, guidance, settings, and Bhakti Library metadata &amp; private Drive references—never local on-device prayer audio. Imports show a preview first.</p>
       <div class="row"><button class="btn" id="expBtn" type="button">Export backup file</button><button class="btn" id="expCopy" type="button">Copy JSON</button></div>
       <label class="f"><span>Import: paste backup JSON or pick a file</span><textarea id="impText"></textarea></label>
       <div class="row"><input type="file" id="impFile" accept=".json,application/json" style="flex:1;min-width:0"><button class="btn" id="impBtn" type="button">Preview &amp; Import</button></div>
@@ -2155,7 +2170,8 @@ function profilePayload(){
     dismissedInsights:st.dismissedInsights||{},
     minimalMode:!!st.minimalMode,
     showMilestones:!!st.showMilestones,
-    remembranceDismissed:st.remembranceDismissed||''
+    remembranceDismissed:st.remembranceDismissed||'',
+    driveArchiveFolder:st.driveArchiveFolder||null
   };
   return {
     baseTarget:st.baseTarget,theme:st.theme,showPhonetics:st.showPhonetics!==false,tapGuard:!!st.tapGuard,
@@ -2267,6 +2283,7 @@ function upsertLocalLibraryItem(item){
   var existing=fp?(libraryItems||[]).find(function(x){return x&&x.fingerprint===fp}):null;
   var now=Date.now();
   var merged=Object.assign({},existing||{},item,{
+    entityType:(existing&&existing.entityType)||(item&&item.entityType)||'resource',
     createdAt:(existing&&existing.createdAt)||(item&&item.createdAt)||now,
     updatedAt:now
   });
@@ -2366,6 +2383,7 @@ function applyCloudProfile(data){
       if(typeof pf.minimalMode==='boolean')st.minimalMode=pf.minimalMode;
       if(typeof pf.showMilestones==='boolean')st.showMilestones=pf.showMilestones;
       if(typeof pf.remembranceDismissed==='string')st.remembranceDismissed=pf.remembranceDismissed;
+      if(pf.driveArchiveFolder!==undefined)st.driveArchiveFolder=pf.driveArchiveFolder;
     }
   }catch(e){}
   if(Companion)Companion.ensureSettingsDefaults();
@@ -3319,6 +3337,9 @@ function renderSet(){
   var list=S.holy.map(function(e,i){return [e,i]}).sort(function(a,b){return a[0].date<b[0].date?-1:1});
   $('holyEdit').innerHTML=list.map(function(x){var e=x[0];return '<div class="hol"><div class="dt">'+esc(e.date)+'</div><div style="flex:1">'+esc(e.name)+'</div><button type="button" class="btn xs" data-hedit="'+x[1]+'">Edit</button><button type="button" class="btn xs" data-hdel="'+x[1]+'">✕</button></div>'}).join('');
   updateDeviceStorageEst();
+  var df=LibraryUI&&LibraryUI.getSavedArchiveFolder?LibraryUI.getSavedArchiveFolder():(S.settings&&S.settings.driveArchiveFolder);
+  if($('sDriveFolderName'))$('sDriveFolderName').textContent=df&&df.name?df.name:'Not set yet';
+  if($('sDriveFolderReset'))$('sDriveFolderReset').classList.toggle('hide',!(df&&df.folderId));
   if(Companion){Companion.applyMinimalAndDisplayPrefs();Companion.renderDiagnosticsAndObsidian()}
 }
 function fillHolyForm(e){$('hDate').value=e.date||'';$('hType').value=e.type||'ekadashi';$('hName').value=e.name||'';$('hBreak').value=e.breakDate||'';$('hNote').value=e.fast||e.note||'';$('hFrom').value=e.bfStart||'';$('hTo').value=e.bfEnd||''}
@@ -3693,22 +3714,44 @@ function bind(){
     if(!confirm('Clear local prayer audio files and offline caches on this device? Your cloud-synced sadhana data and today’s active beads stay completely safe.'))return;
     clearLocalDeviceStorage().then(function(){toast('Local audio & caches cleared 🙏')});
   };
+  if($('sDriveFolderBtn'))$('sDriveFolderBtn').onclick=function(){
+    if(!LibraryUI||!LibraryUI.chooseArchiveFolder)return;
+    LibraryUI.chooseArchiveFolder('Select your default private Bhakti Archive folder').then(function(picked){
+      if(picked){renderSet();toast('Default archive folder saved: '+picked.name+' ✓')}
+      else toast('Folder selection canceled');
+    }).catch(function(err){
+      if(LibraryUI.isDriveAuthError&&LibraryUI.isDriveAuthError(err)){
+        LibraryUI.showDriveAuthRecovery(err,function(){$('sDriveFolderBtn').click()});
+      }else toast((err&&err.message)||'Could not select folder');
+    });
+  };
+  if($('sDriveFolderReset'))$('sDriveFolderReset').onclick=function(){
+    if(LibraryUI&&LibraryUI.resetArchiveFolder)LibraryUI.resetArchiveFolder();
+    renderSet();
+  };
   $('expBtn').onclick=exportData;
   $('expCopy').onclick=function(){
-    var payload=window.SC?window.SC.buildVersionedBackup(S):S;
+    var libForBackup=LibraryUI&&LibraryUI.allLibraryItems?LibraryUI.allLibraryItems().filter(function(x){return x&&!x.legacyId}):libraryItems;
+    var payload=window.SC?window.SC.buildVersionedBackup(S,libForBackup):S;
     var j=JSON.stringify(payload);$('impText').value=j;
     if(navigator.clipboard)navigator.clipboard.writeText(j).then(function(){markExported();toast('Versioned JSON copied & backup marked 🙏')},function(){toast('Shown below. Select and copy it')});
     else toast('Shown below. Select and copy it');
   };
   $('impFile').onchange=function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){$('impText').value=r.result};r.readAsText(f)};
-  function executeImport(o){
+  function executeImport(o,libItemsToRestore){
     S=SL.migrate(o);if(!S.holy)S.holy=BUNDLED_HOLY.slice();if(!S.settings.plans)S.settings.plans=SL.defaultPlans();if(!S.settings.dayTypes)S.settings.dayTypes={};
     if(Companion)Companion.ensureSettingsDefaults();
     SL.rollover(S,todayKey());SL.syncTodayCarry(S);
-    if(!(Cloud&&Cloud.currentUser)){saveLocalCheckpoint();renderAll();$('impText').value='';toast('Backup imported locally 🙏');return}
+    var hasLib=Array.isArray(libItemsToRestore)&&libItemsToRestore.length>0;
+    if(!(Cloud&&Cloud.currentUser)){
+      saveLocalCheckpoint();
+      if(hasLib){persistLibraryBatch(libItemsToRestore)}
+      renderAll();$('impText').value='';toast('Backup imported locally 🙏');return;
+    }
     var tasks=[Cloud.saveProfile(profilePayload(),{silent:true}),Cloud.saveDailyLog(S.today.date,dayPayload(S.today.date),{silent:true})];
     Object.keys(S.history).forEach(function(k){tasks.push(Cloud.saveDailyLog(k,dayPayload(k),{silent:true}))});
     (S.anjana||[]).forEach(function(q){tasks.push(Cloud.saveQuestion(q,{silent:true}))});
+    if(hasLib)tasks.push(persistLibraryBatch(libItemsToRestore));
     setSyncUi('busy','Importing…');
     Promise.all(tasks).then(function(){setSyncUi('ok');renderAll();$('impText').value='';toast('Backup imported & synced 🙏')}).catch(handleCloudErr);
   }
@@ -3717,8 +3760,17 @@ function bind(){
     if(Companion){Companion.handleVersionedImportPreview(raw,executeImport);return}
     var o;try{o=JSON.parse(raw)}catch(e){toast('That doesn’t look like a backup');return}
     if(!SL.validImport(o)){toast('That doesn’t look like a backup');return}
-    if(confirm('Import this backup?'))executeImport(o);
+    if(confirm('Import this backup?'))executeImport(o,[]);
   };
+  if(window.visualViewport){
+    var syncDlgHeight=function(){
+      var dlg=$('dlg');
+      if(!dlg)return;
+      var h=Math.max(240,Math.floor(window.visualViewport.height-24));
+      dlg.style.maxHeight=h+'px';
+    };
+    window.visualViewport.addEventListener('resize',syncDlgHeight);
+  }
   $('resetCounter').onclick=function(){if(!confirm('Reset today’s bead counter ('+S.today.counter+') to 0?'))return;if(!confirm('Are you sure? This can’t be undone.'))return;S.today.counter=0;S.today.roundIds=[];renderJapa();persistDay(S.today.date);toast('Counter reset')};
   function flushOnLeave(){
     saveLocalCheckpoint();

@@ -1146,13 +1146,19 @@
   /* ---------- Safe Versioned Backup Import Preview ---------- */
   function handleVersionedExport() {
     var SC = getSC(), S = A.getState();
-    var payload = SC.buildVersionedBackup(S);
+    var libItems = (root.BhaktiLibraryUI && root.BhaktiLibraryUI.allLibraryItems)
+      ? root.BhaktiLibraryUI.allLibraryItems().filter(function (x) { return x && !x.legacyId; })
+      : [];
+    var payload = SC.buildVersionedBackup(S, libItems);
     A.shareOrDownload('sadhana-japa-backup-' + S.today.date + '.json', JSON.stringify(payload, null, 1), 'application/json', 'Sadhana Japa backup', A.markExported);
   }
 
   function handleVersionedImportPreview(jsonStr, onConfirmImport) {
     var SC = getSC(), S = A.getState();
-    var prev = SC.parseAndPreviewBackup(jsonStr, S);
+    var curLib = (root.BhaktiLibraryUI && root.BhaktiLibraryUI.allLibraryItems)
+      ? root.BhaktiLibraryUI.allLibraryItems().filter(function (x) { return x && !x.legacyId; })
+      : [];
+    var prev = SC.parseAndPreviewBackup(jsonStr, S, curLib);
     if (!prev.ok) {
       A.toast(prev.error || 'That does not look like a Sadhana Japa backup');
       return;
@@ -1164,11 +1170,13 @@
         '<li>Backup date: <b>' + esc(prev.todayDate) + '</b></li>' +
         '<li>History days: <b>' + prev.totalHistoryDays + '</b> (' + prev.newDays + ' new, ' + prev.overlapDays + ' overlapping)</li>' +
         '<li>Mentor questions &amp; guidance: <b>' + prev.questionCount + '</b></li>' +
-        '<li>Local prayer audio: <b>Not included</b> (audio stays on-device)</li>' +
+        '<li>Bhakti Library &amp; Drive references: <b>' + prev.libraryCount + '</b>' +
+          (prev.libraryCount ? (' (' + prev.newLibraryCount + ' new, ' + prev.overlapLibraryCount + ' existing — no duplicates)') : '') + '</li>' +
+        '<li>Local prayer audio: <b>Not included</b> (audio stays strictly on-device)</li>' +
       '</ul>' +
-      '<div class="small">Overlapping dates will keep the imported history safely without creating duplicate entries.</div>',
+      '<div class="small">Overlapping dates and library fingerprints merge idempotently without creating duplicates.</div>',
       function () {
-        onConfirmImport(prev.data);
+        onConfirmImport(prev.data, prev.bhaktiLibrary || []);
       }
     );
   }

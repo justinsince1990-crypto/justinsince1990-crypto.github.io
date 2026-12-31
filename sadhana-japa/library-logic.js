@@ -35,13 +35,41 @@
   ];
 
   var STORAGE_META = {
-    archived_verified: { label: 'Archived & verified', short: 'Verified in Drive ✓' },
-    upload_pending: { label: 'Upload pending', short: 'Upload pending…' },
+    archived_verified: { label: 'Verified in private Drive', short: 'Verified in Drive ✓' },
+    upload_pending: { label: 'Upload pending', short: 'Upload pending' },
     archive_entry: { label: 'Archived (inside ZIP)', short: 'Inside ZIP archive' },
     offline_local: { label: 'Available offline', short: 'Offline on device' },
-    cloud_only: { label: 'Cloud-only', short: 'Cloud-only (0 KB)' },
-    import_incomplete: { label: 'Import incomplete', short: 'Media not linked yet' }
+    cloud_only: { label: 'Saved in Library (0 KB)', short: 'Saved in Library' },
+    import_incomplete: { label: 'Import incomplete', short: 'Media not linked' }
   };
+
+  // Accurate user-facing storage badge: ONLY claims "Verified in Drive ✓" when a real verified Drive file exists!
+  function displayStorageStatus(item) {
+    if (!item) return { kind: 'library_note', short: 'Saved in Library', label: 'Saved in Library' };
+    var meta = parseItemMeta(item);
+    var st = item.storageStatus || 'cloud_only';
+    var hasDriveFile = !!(meta.drive && meta.drive.fileId);
+    var hasArchive = !!(meta.archive && (meta.archive.entryPath || meta.archive.fileId));
+    if (st === 'upload_pending') {
+      return { kind: 'upload_pending', short: 'Upload pending', label: 'Pending Drive upload' };
+    }
+    if (st === 'import_incomplete') {
+      return { kind: 'import_incomplete', short: 'Media not linked', label: 'Import incomplete' };
+    }
+    if (st === 'offline_local') {
+      return { kind: 'offline_local', short: 'Offline on device', label: 'Available offline' };
+    }
+    if (hasDriveFile && st === 'archived_verified') {
+      return { kind: 'drive_verified', short: 'Verified in Drive ✓', label: 'Archived & verified in Google Drive' };
+    }
+    if (hasArchive || st === 'archive_entry') {
+      return { kind: 'archive_entry', short: 'Inside ZIP archive', label: 'Indexed inside Drive ZIP archive' };
+    }
+    if (safeHref(item.url || '')) {
+      return { kind: 'external_link', short: 'External link', label: 'External link (0 KB on phone)' };
+    }
+    return { kind: 'library_note', short: 'Saved in Library', label: 'Saved text note (0 KB on phone)' };
+  }
 
   // ---- Input Sanitization (treat all imported chat/filenames/URLs as untrusted) ----
   function sanitizeText(s, maxLen) {
@@ -318,8 +346,15 @@
     /\b(?:parking|address is|gate code|front door|potluck|what should i bring|rsvp|text me when you)\b/i
   ];
 
-  var LOGISTICS_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|maps\.google\.com|maps\.app\.goo\.gl|goo\.gl\/maps|calendar\.google\.com|calendly\.com|venmo\.com|paypal\.me)\b/i;
+  var LOGISTICS_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:zoom\.us|meet\.google\.com|teams\.microsoft\.com|maps\.google\.com|maps\.app\.goo\.gl|goo\.gl\/maps|calendar\.google\.com|calendly\.com|venmo\.com|paypal\.me|wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\b/i;
+  var NON_DEVOTIONAL_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:(?:www\.)?google\.com\/(?:search|maps|travel|flights|shopping|url|aclk)|bing\.com\/search|duckduckgo\.com\/\?|search\.yahoo\.com|indeed\.com|linkedin\.com\/jobs|glassdoor\.com|ziprecruiter\.com|monster\.com|simplyhired\.com|careerbuilder\.com|myworkdayjobs\.com|boards\.greenhouse\.io|jobs\.lever\.co|icims\.com|usajobs\.gov|amazon\.com|a\.co|amzn\.to|walmart\.com|target\.com|ebay\.com|etsy\.com|bestbuy\.com|homedepot\.com|lowes\.com|costco\.com|doordash\.com|ubereats\.com|grubhub\.com|instacart\.com|zillow\.com|redfin\.com|realtor\.com|apartments\.com|craigslist\.org|ticketmaster\.com|stubhub\.com|ups\.com|fedex\.com|usps\.com)\b/i;
   var SCRIPTURE_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:vedabase\.io|vanisource\.org|prabhupadavani\.org|prabhupadabooks\.com|gitabase\.com)\b/i;
+  var DEVOTIONAL_RESOURCE_URL_RE = /^https?:\/\/(?:[a-z0-9-]+\.)?(?:vedabase\.io|vanisource\.org|prabhupadavani\.org|prabhupadabooks\.com|gitabase\.com|iskcondesiretree\.com|iskconnews\.org|dandavats\.com|krishna\.com|bhaktivedanta\.org|bbt\.org|bhakticenter\.org|gitadaily\.com|mayapur\.com|iskconcongregation\.com|youtube\.com|youtu\.be|vimeo\.com|soundcloud\.com|spotify\.com|drive\.google\.com|docs\.google\.com)\b/i;
+
+  var NON_DEVOTIONAL_CONTENT_PATTERNS = [
+    /\b(?:job opening|now hiring|we['’]re hiring|apply now|submit (?:your )?resume|hourly pay|salary range|full[- ]time position|part[- ]time position|shift differential|hiring manager|job description|job posting|careers? at|workday|indeed)\b/i,
+    /\b(?:promo code|coupon code|limited time offer|free shipping|order confirmed|tracking number|out for delivery|package delivered|discount code|% off your order)\b/i
+  ];
 
   // Substantive devotional concepts (deliberately excludes bare greeting words like "hare krishna", "prabhu", "mataji", "haribol")
   var DEVOTIONAL_TERMS = [
@@ -342,11 +377,99 @@
 
   var QUESTION_START_RE = /^(?:how (?:do|should|can|would) (?:i|we)|should (?:i|we)|can (?:you|i|we)|could you|would you|what (?:does|is|are|should)|why (?:does|do|is)|is it (?:okay|ok|better|important)|quick question|my question|i have a question|i was wondering|wondering if|struggling with|having trouble with)\b/i;
 
+  function isExcludedUrl(u) {
+    return LOGISTICS_URL_RE.test(u) || NON_DEVOTIONAL_URL_RE.test(u);
+  }
+
   function cleanMessageBody(raw) {
     var s = sanitizeText(raw, 2500);
     // Strip WhatsApp edited suffix cleanly without dropping message
     s = s.replace(/\s*<This message was edited>\s*$/i, '').trim();
     return s;
+  }
+
+  // Strip automatic WhatsApp share boilerplate & personal contact links while preserving genuine captions & URLs
+  function cleanSharedWhatsAppContent(opts) {
+    var o = opts || {};
+    var rawTitle = sanitizeText(o.title || '', 240);
+    var rawText = sanitizeText(o.text || '', 4000);
+    var rawUrl = safeHref(o.url || '');
+    var fileName = basenameOf(o.fileName || '');
+
+    var boilerplateLineRe = /^(?:forwarded(?:\s+many\s+times)?|shared\s+(?:via|from)\s+whatsapp|sent\s+(?:via|from)\s+whatsapp|whatsapp\s+(?:image|video|audio|document|voice\s+note)|message\s+on\s+whatsapp|follow\s+the\s+.*\s+channel\s+on\s+whatsapp|open\s+this\s+link\s+to\s+join\s+my\s+whatsapp\s+group)[\s:.!-]*$/i;
+    var waContactUrlRe = /https?:\/\/(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com|whatsapp\.com\/channel)\/\S*/gi;
+    var waAttributionSuffixRe = /\s*(?:[-–—|]\s*)?(?:shared\s+(?:via|from)\s+whatsapp|sent\s+(?:via|from)\s+whatsapp)\s*$/i;
+    var phoneContactLineRe = /^(?:phone|mobile|tel|whatsapp|contact)\s*:\s*[\+\d\s().-]{7,}$/i;
+
+    function stripBoilerplateText(s) {
+      if (!s) return '';
+      var lines = s.replace(/\r\n?/g, '\n').split('\n').map(function (ln) {
+        var c = ln.replace(waContactUrlRe, '').replace(waAttributionSuffixRe, '').trim();
+        // Strip WhatsApp copied timestamp+sender prefix if someone shared a single copied message
+        c = c.replace(/^\[?\d{1,4}[\/-]\d{1,2}[\/-]\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?\]?\s*(?:[-–]\s*)?[^:\n]{1,40}:\s+/, '').trim();
+        if (!c || boilerplateLineRe.test(c) || phoneContactLineRe.test(c)) return '';
+        return c;
+      }).filter(Boolean);
+      return sanitizeText(lines.join('\n'), 2500);
+    }
+
+    var cleanText = stripBoilerplateText(rawText);
+    var cleanTitle = stripBoilerplateText(rawTitle);
+    // Avoid using generic "WhatsApp" or raw wa.me contact link as title or URL
+    if (/^(?:whatsapp|shared\s+from\s+whatsapp|whatsapp\s+share)$/i.test(cleanTitle)) cleanTitle = '';
+    if (rawUrl && waContactUrlRe.test(rawUrl)) rawUrl = '';
+
+    // Merge explicit shared URL if not already present in text
+    var combined = cleanText;
+    if (rawUrl && combined.indexOf(rawUrl) < 0) {
+      combined = combined ? (combined + '\n' + rawUrl) : rawUrl;
+    }
+    var urls = extractUrls(combined).filter(function (u) { return !/^https?:\/\/(?:[a-z0-9-]+\.)?(?:wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\b/i.test(u); });
+    var primaryUrl = urls[0] || '';
+    var refs = extractScriptureRefs((cleanTitle ? cleanTitle + ' ' : '') + combined + (fileName ? ' ' + fileName : ''));
+
+    // Build a useful title without assuming the sharing user is the original author
+    var cat = inferCategoryFromName(fileName, o.mimeType || '') || categorizeItem({
+      filename: fileName,
+      mimeType: o.mimeType || '',
+      title: cleanTitle,
+      excerpt: combined,
+      url: primaryUrl,
+      scriptureRefs: refs
+    });
+
+    var finalTitle = '';
+    if (cleanTitle && !isGenericMediaFilename(cleanTitle) && !/^https?:\/\/\S+$/i.test(cleanTitle)) {
+      finalTitle = cleanTitle.slice(0, 140);
+    } else if (cleanText) {
+      var capSnippet = cleanTitleSnippet(cleanText, 95);
+      if (capSnippet && capSnippet.length >= 4) finalTitle = capSnippet;
+    }
+    if (!finalTitle && refs.length) {
+      finalTitle = refs[0] + (cat === 'video' ? ' Video' : cat === 'audio' ? ' Audio' : ' Reference');
+    }
+    if (!finalTitle && fileName) {
+      finalTitle = buildAttachmentTitle(fileName, '', '', cat, '');
+    }
+    if (!finalTitle && primaryUrl) {
+      try {
+        var uo = new URL(primaryUrl);
+        finalTitle = uo.hostname.replace(/^www\./, '') + (uo.pathname && uo.pathname !== '/' ? (' · ' + decodeURIComponent(uo.pathname.split('/').filter(Boolean).slice(-1)[0] || '').replace(/[-_]+/g, ' ').slice(0, 48)) : '');
+      } catch (e) {
+        finalTitle = 'Shared devotional link';
+      }
+    }
+    if (!finalTitle) finalTitle = 'Shared devotional resource';
+
+    return {
+      title: sanitizeText(finalTitle, 180),
+      excerpt: combined,
+      url: primaryUrl,
+      scriptureRefs: refs,
+      category: cat,
+      originalFileName: fileName,
+      strippedBoilerplate: (rawText !== cleanText) || (rawTitle !== cleanTitle) || (!!o.url && !rawUrl)
+    };
   }
 
   function stripLeadingGreeting(text) {
@@ -376,8 +499,8 @@
 
   function isLowValueChatter(text, hasAttachment, urls, refs) {
     if (hasAttachment || (refs && refs.length)) return false;
-    var resUrls = (urls || []).filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
-    if (resUrls.length > 0) return false;
+    var resUrls = (urls || []).filter(function (u) { return !isExcludedUrl(u); });
+    if (resUrls.length > 0 && resUrls.some(function (u) { return DEVOTIONAL_RESOURCE_URL_RE.test(u) || /\.pdf(?:\?|$)/i.test(u); })) return false;
     var full = cleanMessageBody(text);
     if (!full) return true;
     var core = stripLeadingGreeting(full);
@@ -385,18 +508,19 @@
     if (CHATTER_PATTERNS.some(function (re) { return re.test(full) || re.test(core); })) return true;
     var devHits = countMatches(core, DEVOTIONAL_TERMS);
     var advHits = countMatches(core, ADVICE_SIGNALS);
+    if (devHits === 0 && NON_DEVOTIONAL_CONTENT_PATTERNS.some(function (re) { return re.test(full); })) return true;
     if (devHits === 0 && advHits === 0 && LOGISTICS_PATTERNS.some(function (re) { return re.test(full); })) return true;
     return false;
   }
 
-  // Deterministic local classifier: never assigns guidance solely from sender!
+  // Deterministic local classifier: never assigns guidance solely from sender, excludes job/search/ad URLs!
   function classifyMessage(opts) {
     var o = opts || {};
     var full = cleanMessageBody(o.excerpt || o.text || '');
     var core = stripLeadingGreeting(full);
     var urls = Array.isArray(o.urls) ? o.urls : extractUrls(full);
-    var resourceUrls = urls.filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
-    var logisticsUrls = urls.filter(function (u) { return LOGISTICS_URL_RE.test(u); });
+    var resourceUrls = urls.filter(function (u) { return !isExcludedUrl(u); });
+    var excludedUrls = urls.filter(function (u) { return isExcludedUrl(u); });
     var refs = Array.isArray(o.scriptureRefs) ? o.scriptureRefs : extractScriptureRefs((o.title || '') + ' ' + full);
     var role = o.speakerRole || detectSpeakerRole(o.sender, o);
     var repliedToQuestion = !!o.repliedToQuestion;
@@ -430,11 +554,26 @@
 
     var devHits = countMatches(core, DEVOTIONAL_TERMS);
     var advHits = countMatches(core, ADVICE_SIGNALS);
-    var isLogi = (logisticsUrls.length > 0 && resourceUrls.length === 0) || LOGISTICS_PATTERNS.some(function (re) { return re.test(full); });
+    var isNonDevotional = NON_DEVOTIONAL_CONTENT_PATTERNS.some(function (re) { return re.test(full); }) ||
+      (excludedUrls.length > 0 && resourceUrls.length === 0 && urls.some(function (u) { return NON_DEVOTIONAL_URL_RE.test(u); }));
+    var isLogi = (excludedUrls.length > 0 && resourceUrls.length === 0) || LOGISTICS_PATTERNS.some(function (re) { return re.test(full); });
     var endsQ = /\?\s*$/.test(core);
     var startsQ = QUESTION_START_RE.test(core);
     var isQuestion = (startsQ || endsQ) && !(advHits >= 2 && core.length >= 130);
     var hasScriptureUrl = resourceUrls.some(function (u) { return SCRIPTURE_URL_RE.test(u); });
+
+    // 2b. Exclude clearly unrelated job listings, search results, shopping & ads when no scripture/devotional content
+    if (isNonDevotional && refs.length === 0 && devHits === 0) {
+      return {
+        category: 'note',
+        confidence: 'low',
+        autoSelect: false,
+        lowValue: true,
+        kind: 'non_devotional',
+        speakerRole: role,
+        reason: 'Job listing, search, or non-devotional link'
+      };
+    }
 
     // 3. Explicit Scripture references or Vedabase links
     if (refs.length > 0 || hasScriptureUrl) {
@@ -460,20 +599,38 @@
       };
     }
 
-    // 4. Shared devotional / study resource links (non-logistics)
+    // 4. Shared links: high confidence ONLY for recognized devotional/media/study URLs or links with devotional context!
     if (resourceUrls.length > 0) {
       var u0 = resourceUrls[0];
       var linkCat = 'link';
       if (/(youtube\.com\/watch|youtu\.be\/|youtube\.com\/shorts|vimeo\.com\/)/i.test(u0)) linkCat = 'video';
       else if (/(soundcloud\.com|spotify\.com|iskcondesiretree\.com\/.*audio|audio\.iskcondesiretree)/i.test(u0)) linkCat = 'audio';
+      else if (/\.pdf(?:\?|$)/i.test(u0)) linkCat = 'pdf';
+
+      var isKnownDevotionalOrMedia = DEVOTIONAL_RESOURCE_URL_RE.test(u0) || /\.pdf(?:\?|$)/i.test(u0);
+      var textWithoutUrls = core.replace(/https?:\/\/\S+/gi, '').trim();
+      var hasDevContext = countMatches(textWithoutUrls, DEVOTIONAL_TERMS) >= 1;
+
+      if (isKnownDevotionalOrMedia || hasDevContext) {
+        return {
+          category: linkCat,
+          confidence: 'high',
+          autoSelect: true,
+          lowValue: false,
+          kind: 'link',
+          speakerRole: role,
+          reason: linkCat === 'video' ? 'Shared video link' : linkCat === 'audio' ? 'Shared audio link' : linkCat === 'pdf' ? 'Shared PDF link' : 'Shared devotional / study link'
+        };
+      }
+      // Generic external link with no devotional context -> optional review (NEVER auto-selected!)
       return {
-        category: linkCat,
-        confidence: 'high',
-        autoSelect: true,
+        category: 'link',
+        confidence: 'review',
+        autoSelect: false,
         lowValue: false,
-        kind: 'link',
+        kind: 'link_review',
         speakerRole: role,
-        reason: linkCat === 'video' ? 'Shared video link' : linkCat === 'audio' ? 'Shared audio link' : 'Shared resource link'
+        reason: 'External link · review (no devotional context)'
       };
     }
 
@@ -946,7 +1103,7 @@
               url: attUrls[0] || '',
               scriptureRefs: attRefs,
               tags: [capCls.category],
-              storageStatus: 'archived_verified',
+              storageStatus: 'cloud_only',
               status: capCls.confidence === 'high' ? 'saved' : 'inbox',
               favorite: false,
               notes: '',
@@ -996,7 +1153,7 @@
       });
       var firstLine = em.body.split('\n')[0].trim();
       var title = firstLine.length > 95 ? (firstLine.slice(0, 92) + '…') : (firstLine || (em.sender + ' note'));
-      var resUrls = em.urls.filter(function (u) { return !LOGISTICS_URL_RE.test(u); });
+      var resUrls = em.urls.filter(function (u) { return !isExcludedUrl(u); });
       var msgTags = [cls.category];
       if (cls.kind === 'self_question') msgTags.push('my-question');
       if (cls.kind === 'self_reflection') msgTags.push('my-reflection');
@@ -1034,7 +1191,7 @@
         url: resUrls[0] || '',
         scriptureRefs: em.refs,
         tags: msgTags,
-        storageStatus: 'archived_verified',
+        storageStatus: 'cloud_only',
         status: cls.confidence === 'high' ? 'saved' : 'inbox',
         favorite: false,
         notes: '',
@@ -1135,6 +1292,7 @@
     var dSize = Number(driveFile.size || driveFile.sizeBytes || 0);
     var dHash = String(driveFile.md5Checksum || driveFile.sha256Checksum || '').toLowerCase();
 
+    var sizeCandidate = null;
     var filenameCandidate = null;
     for (var i = 0; i < (existingItems || []).length; i++) {
       var it = existingItems[i];
@@ -1149,10 +1307,15 @@
       var hashMatch = !!(dHash && aHash && dHash === aHash);
       var sizeMatch = !!(dSize > 0 && aSize > 0 && dSize === aSize);
 
-      if (hashMatch || sizeMatch) {
-        return { kind: 'verified', reason: hashMatch ? 'checksum' : 'size+filename', item: it };
+      // Only a cryptographic checksum proves identical file content; filename + size is a strong suggestion requiring user confirmation.
+      if (hashMatch) {
+        return { kind: 'verified', reason: 'checksum', item: it };
       }
+      if (sizeMatch && !sizeCandidate) sizeCandidate = it;
       if (!filenameCandidate) filenameCandidate = it;
+    }
+    if (sizeCandidate) {
+      return { kind: 'suggested', reason: 'filename+size', item: sizeCandidate };
     }
     if (filenameCandidate) {
       return { kind: 'suggested', reason: 'filename-only', item: filenameCandidate };
@@ -1225,7 +1388,7 @@
     active.forEach(function (it) {
       var meta = parseItemMeta(it);
       var catLbl = (CATEGORY_META[it.category] && CATEGORY_META[it.category].label) || it.category;
-      var stLbl = (STORAGE_META[it.storageStatus] && STORAGE_META[it.storageStatus].label) || it.storageStatus;
+      var stLbl = displayStorageStatus(it).label;
       L.push('## ' + it.title);
       L.push('- Type: ' + catLbl + ' · Status: ' + stLbl);
       L.push('- Source: ' + (it.sourceLabel || SOURCE_LABELS[it.sourceType] || it.sourceType) + (it.sender ? ' · From [[' + it.sender + ']]' : '') + (it.originDate ? ' · ' + it.originDate : ''));
@@ -1247,11 +1410,11 @@
 
   function importBucketOf(it) {
     if (!it) return 'noise';
-    if (it.importKind === 'omitted') return 'noise';
+    if (it.importKind === 'omitted' || it.importKind === 'non_devotional' || it.importKind === 'system' || it.importKind === 'chatter') return 'noise';
     if (it.entityType === 'attachment' || it.importKind === 'attachment') return 'attachments';
     if (it.importKind === 'self_question' || it.importKind === 'self_reflection') return 'self';
     if (it.importKind === 'scripture' || (it.category === 'scripture' && !it.lowValue)) return 'scripture';
-    if (it.importKind === 'link') return 'links';
+    if (it.importKind === 'link' || it.importKind === 'link_review') return 'links';
     if (it.importKind === 'guidance_high') return 'guidance';
     if (it.importKind === 'guidance_review') return 'review';
     if (!it.lowValue && it.category === 'guidance') return it.confidence === 'high' ? 'guidance' : 'review';
@@ -1269,6 +1432,169 @@
     });
   }
 
+  function buildSharedLibraryItem(rec, draft, driveMeta, storageStatus, todayKey) {
+    var firstFile = (rec && rec.files && rec.files[0]) || null;
+    var title = sanitizeText(draft && draft.title, 220) || (firstFile && firstFile.name) || 'Shared devotional resource';
+    var cat = (draft && CATEGORIES.indexOf(draft.category) >= 0) ? draft.category : 'note';
+    var src = (draft && SOURCE_TYPES.indexOf(draft.sourceType) >= 0) ? draft.sourceType : 'share_target';
+    var body = sanitizeText(draft && draft.excerpt, 2500);
+    var explicitUrl = safeHref((draft && draft.url) || '');
+    var itemUrls = extractUrls(body);
+    var finalUrl = explicitUrl || itemUrls[0] || '';
+    var itemRefs = extractScriptureRefs(title + ' ' + body);
+
+    var fp = (driveMeta && driveMeta.fileId)
+      ? fingerprintResource({ driveFileId: driveMeta.fileId })
+      : (firstFile
+        ? fingerprintAttachment({ sourceType: src, attachmentName: firstFile.name, sizeBytes: firstFile.size })
+        : fingerprintResource({ sourceType: src, url: finalUrl, title: title, excerpt: body }));
+
+    var sender = src === 'whatsapp_anjana' ? 'Anjana' : src === 'whatsapp_raj' ? 'Raj' : '';
+    var finalStorage = storageStatus || ((driveMeta && driveMeta.fileId) ? 'archived_verified' : (firstFile ? 'upload_pending' : 'cloud_only'));
+
+    return {
+      fingerprint: fp,
+      entityType: firstFile ? 'attachment' : 'resource',
+      title: title,
+      category: cat,
+      sourceType: src,
+      sourceLabel: SOURCE_LABELS[src] || 'Shared',
+      sender: sender,
+      originDate: todayKey || new Date().toISOString().slice(0, 10),
+      originTimestamp: (rec && rec.createdAt) || Date.now(),
+      excerpt: body,
+      url: finalUrl,
+      scriptureRefs: itemRefs,
+      tags: [cat, 'shared'],
+      storageStatus: finalStorage,
+      status: finalStorage === 'upload_pending' ? 'inbox' : 'saved',
+      favorite: false,
+      notes: '',
+      metaJson: JSON.stringify({
+        drive: driveMeta || null,
+        attachmentName: firstFile ? firstFile.name : '',
+        sizeBytes: (driveMeta && driveMeta.sizeBytes) || (firstFile ? firstFile.size : 0),
+        mimeType: (driveMeta && driveMeta.mimeType) || (firstFile ? firstFile.type : '')
+      })
+    };
+  }
+
+  async function runShareFinalization(opts) {
+    var o = opts || {};
+    var rec = o.rec;
+    if (!rec) throw new Error('Missing shared item record');
+    var firstFile = (rec.files && rec.files[0]) || null;
+    var mode = o.mode || (firstFile ? 'upload' : 'metadata_only');
+    var onStage = typeof o.onStage === 'function' ? o.onStage : function () {};
+    var putPending = typeof o.putPending === 'function' ? o.putPending : function () { return Promise.resolve(); };
+    var deletePending = typeof o.deletePending === 'function' ? o.deletePending : function () { return Promise.resolve(); };
+    var saveLibraryItem = o.saveLibraryItem;
+
+    // 1. Snapshot and persist draft BEFORE any async upload/DOM mutation
+    var draft = {
+      title: sanitizeText(o.draft && o.draft.title, 220) || (firstFile && firstFile.name) || 'Shared devotional resource',
+      category: (o.draft && CATEGORIES.indexOf(o.draft.category) >= 0) ? o.draft.category : 'note',
+      sourceType: (o.draft && SOURCE_TYPES.indexOf(o.draft.sourceType) >= 0) ? o.draft.sourceType : 'share_target',
+      excerpt: sanitizeText(o.draft && o.draft.excerpt, 2500),
+      url: safeHref((o.draft && o.draft.url) || '')
+    };
+    rec.draft = draft;
+    rec.lastError = '';
+    rec.updatedAt = Date.now();
+    await putPending(rec);
+
+    try {
+      if (mode === 'metadata_only') {
+        onStage('saving', 'Saving to Bhakti Library…');
+        var metaItem = buildSharedLibraryItem(rec, draft, null, firstFile ? 'upload_pending' : 'cloud_only', o.todayKey);
+        await saveLibraryItem(metaItem);
+        if (!firstFile) {
+          await deletePending(rec.id);
+          onStage('completed', 'Saved to Bhakti Library ✓');
+          return { ok: true, stage: 'completed', item: metaItem, uploaded: false, cleanedUp: true };
+        }
+        rec.stage = 'metadata_saved_pending_upload';
+        rec.updatedAt = Date.now();
+        await putPending(rec);
+        onStage('completed', 'Metadata saved — temporary file kept safely until Drive upload');
+        return { ok: true, stage: 'metadata_saved_pending_upload', item: metaItem, uploaded: false, cleanedUp: false };
+      }
+
+      var verified = (rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId && rec.verifiedDriveMeta.verified)
+        ? rec.verifiedDriveMeta
+        : null;
+      var didUpload = false;
+
+      if (!verified) {
+        if (mode === 'link_existing') {
+          onStage('linking', 'Selecting existing Drive file…');
+          var picked = await o.pickExistingDriveFile();
+          if (!picked || !picked.fileId) {
+            var cancelPickErr = new Error('Drive file selection canceled — temporary copy kept safely.');
+            cancelPickErr.code = 'PICK_CANCELED';
+            throw cancelPickErr;
+          }
+          verified = Object.assign({}, picked, { verified: true });
+          rec.verifiedDriveMeta = verified;
+          rec.stage = 'uploaded_uncommitted';
+          rec.lastError = '';
+          rec.updatedAt = Date.now();
+          await putPending(rec);
+        } else {
+          if (!firstFile) throw new Error('No file attached to upload');
+          onStage('folder', 'Checking private Drive folder…');
+          var folder = await o.resolveFolder();
+          if (!folder || !folder.folderId) {
+            var cancelFolderErr = new Error('Folder selection canceled — nothing was uploaded to Drive root.');
+            cancelFolderErr.code = 'FOLDER_SELECTION_CANCELED';
+            throw cancelFolderErr;
+          }
+          onStage('uploading', 'Uploading to ' + (folder.name || 'private Drive') + '…', { folder: folder });
+          var up = await o.uploadFile({
+            blob: firstFile.blob,
+            name: firstFile.name,
+            mimeType: firstFile.type,
+            parentFolderId: folder.folderId
+          });
+          if (!up || !up.verified || !up.fileId) {
+            throw new Error('Drive upload could not be verified — temporary copy kept safely.');
+          }
+          verified = up;
+          didUpload = true;
+          // Persist verified Drive file ID BEFORE attempting Firestore metadata commit!
+          rec.verifiedDriveMeta = verified;
+          rec.stage = 'uploaded_uncommitted';
+          rec.lastError = '';
+          rec.updatedAt = Date.now();
+          await putPending(rec);
+        }
+      }
+
+      onStage('saving', 'Saving metadata to Bhakti Library…');
+      var finalItem = buildSharedLibraryItem(rec, draft, verified, 'archived_verified', o.todayKey);
+      await saveLibraryItem(finalItem);
+
+      // Purge temporary media ONLY after both Drive verification AND Firestore save succeed!
+      onStage('cleanup', 'Cleaning up temporary copy…');
+      await deletePending(rec.id);
+      onStage('completed', 'Verified in Google Drive & saved to Bhakti Library ✓');
+      return {
+        ok: true,
+        stage: 'completed',
+        item: finalItem,
+        driveMeta: verified,
+        uploaded: didUpload,
+        cleanedUp: true
+      };
+    } catch (err) {
+      rec.stage = (rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId) ? 'commit_failed' : 'upload_failed';
+      rec.lastError = (err && err.message) ? String(err.message) : 'Interrupted';
+      rec.updatedAt = Date.now();
+      try { await putPending(rec); } catch (e) {}
+      throw err;
+    }
+  }
+
   var BL = {
     CATEGORIES: CATEGORIES,
     CATEGORY_META: CATEGORY_META,
@@ -1276,6 +1602,10 @@
     SOURCE_LABELS: SOURCE_LABELS,
     STORAGE_STATUSES: STORAGE_STATUSES,
     STORAGE_META: STORAGE_META,
+    displayStorageStatus: displayStorageStatus,
+    cleanSharedWhatsAppContent: cleanSharedWhatsAppContent,
+    buildSharedLibraryItem: buildSharedLibraryItem,
+    runShareFinalization: runShareFinalization,
     sanitizeText: sanitizeText,
     sanitizePath: sanitizePath,
     basenameOf: basenameOf,

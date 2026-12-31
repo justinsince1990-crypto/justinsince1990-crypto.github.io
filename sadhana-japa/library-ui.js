@@ -39,6 +39,8 @@
     return (b / 1048576).toFixed(1) + ' MB';
   }
 
+  var ARCHIVE_FOLDER_KEY = 'sj_drive_archive_folder_v1';
+
   /* ---------- Share Target IndexedDB Helpers (Never purge before verified cloud save!) ---------- */
   function openShareDb() {
     return new Promise(function (resolve, reject) {
@@ -72,6 +74,19 @@
     }).catch(function () { return []; });
   }
 
+  function putPendingShare(rec) {
+    if (!rec || !rec.id) return Promise.resolve();
+    return openShareDb().then(function (db) {
+      if (!db) return;
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SHARE_STORE, 'readwrite');
+        tx.objectStore(SHARE_STORE).put(rec);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error || new Error('Could not save pending share')); };
+      });
+    });
+  }
+
   function deletePendingShare(id) {
     return openShareDb().then(function (db) {
       if (!db) return;
@@ -82,6 +97,197 @@
         tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
       });
     }).catch(function () {});
+  }
+
+  /* ---------- Consistent In-App Confirmation Dialog (replaces native browser confirm()) ---------- */
+  function inAppConfirm(opts) {
+    var o = opts || {};
+    return new Promise(function (resolve) {
+      var d = $('dlg'), f = $('dlgForm');
+      if (!d || !f) { resolve(false); return; }
+      if (d.open) { try { d.close(); } catch (e) {} }
+      var settled = false;
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        d.onclose = null;
+        if (d.open) { try { d.close(); } catch (e) {} }
+        resolve(val);
+      }
+      f.innerHTML =
+        '<b>' + esc(o.title || 'Please confirm') + '</b>' +
+        '<div class="small" style="margin:8px 0 12px;color:var(--text);line-height:1.5">' + (o.bodyHtml || esc(o.body || '')) + '</div>' +
+        '<div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="btn s" id="iacCancel">' + esc(o.cancelLabel || 'Cancel') + '</button>' +
+          '<button type="button" class="btn s ' + (o.danger ? 'd' : 'p') + '" id="iacOk">' + esc(o.okLabel || 'Continue') + '</button>' +
+        '</div>';
+      d.onclose = function () { finish(false); };
+      d.returnValue = '';
+      d.showModal();
+      f.querySelector('#iacCancel').onclick = function () { finish(false); };
+      f.querySelector('#iacOk').onclick = function () { finish(true); };
+    });
+  }
+
+  /* ---------- Remembered Private Drive Archive Destination (strictly drive.file) ---------- */
+  function getSavedArchiveFolder() {
+    var S = A && A.getState ? A.getState() : null;
+    var f = S && S.settings && S.settings.driveArchiveFolder;
+    if (f && f.folderId) return f;
+    try {
+      var raw = localStorage.getItem(ARCHIVE_FOLDER_KEY);
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && parsed.folderId) {
+        if (S && S.settings) S.settings.driveArchiveFolder = parsed;
+        return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function setSavedArchiveFolder(folder) {
+    var clean = folder && folder.folderId ? {
+      folderId: String(folder.folderId),
+      name: String(folder.name || 'Private Drive Folder').slice(0, 120),
+      webViewLink: folder.webViewLink ? String(folder.webViewLink).slice(0, 300) : '',
+      verifiedAt: Date.now()
+    } : null;
+    var S = A && A.getState ? A.getState() : null;
+    if (S && S.settings) {
+      S.settings.driveArchiveFolder = clean;
+      if (A && A.persistProfile) A.persistProfile();
+    }
+    try {
+      if (clean) localStorage.setItem(ARCHIVE_FOLDER_KEY, JSON.stringify(clean));
+      else localStorage.removeItem(ARCHIVE_FOLDER_KEY);
+    } catch (e) {}
+    return clean;
+  }
+
+  function resetArchiveFolder() {
+    setSavedArchiveFolder(null);
+    if (A && A.toast) A.toast('Remembered Drive folder cleared');
+    render();
+  }
+
+  async function chooseArchiveFolder(title) {
+    var DC = getDC();
+    if (!DC) throw new Error('Google Drive client unavailable');
+    var folders = await DC.pickFiles({
+      foldersOnly: true,
+      title: title || 'Select your private Bhakti Archive folder'
+    });
+    if (!folders || !folders.length || !folders[0].fileId) return null;
+    return setSavedArchiveFolder({
+      folderId: folders[0].fileId,
+      name: folders[0].name || 'Bhakti Archive',
+      webViewLink: folders[0].webViewLink || ''
+    });
+  }
+
+  // Revalidates remembered folder access; NEVER silently saves to Drive root if folder selection is canceled!
+  async function ensureArchiveFolder(opts) {
+    var o = opts || {};
+    var DC = getDC();
+    if (!DC) throw new Error('Google Drive client unavailable');
+    var saved = o.forcePick ? null : getSavedArchiveFolder();
+
+    if (saved && saved.folderId) {
+      var check = await DC.verifyFolderAccess(saved.folderId);
+      if (check.ok && check.folder) {
+        if (check.folder.name && check.folder.name !== saved.name) {
+          saved = setSavedArchiveFolder({
+            folderId: saved.folderId,
+            name: check.folder.name,
+            webViewLink: check.folder.webViewLink || saved.webViewLink
+          });
+        }
+        return saved;
+      }
+      if (check.reason === 'auth') {
+        var authErr = new Error('Your Google Drive session needs authorization. Tap Authorize & Resume to continue.');
+        authErr.code = 'DRIVE_AUTH_EXPIRED';
+        throw authErr;
+      }
+      var repick = await inAppConfirm({
+        title: 'Re-select your private Drive folder',
+        bodyHtml: 'Sadhana Japa uses per-file Drive access (<code>drive.file</code>) and could not verify access to <b>' + esc(saved.name) + '</b>. Choose the folder again so uploads stay organized in your private archive (never dropped in Drive root).',
+        okLabel: 'Choose folder',
+        cancelLabel: 'Cancel'
+      });
+      if (!repick) return null;
+      return await chooseArchiveFolder('Re-select your private Bhakti Archive folder');
+    }
+
+    var pickNow = await inAppConfirm({
+      title: 'Choose your private Drive archive folder',
+      bodyHtml: 'Select your private folder (such as <b>Bhakti Archive</b>). Sadhana Japa will remember it across sessions so future shares upload in one tap.<br><br>If you cancel, nothing will be uploaded to your Drive root.',
+      okLabel: 'Choose folder',
+      cancelLabel: 'Cancel'
+    });
+    if (!pickNow) return null;
+    return await chooseArchiveFolder('Select your private Bhakti Archive folder');
+  }
+
+  /* ---------- OAuth Reliability & Auto-Resume Helpers ---------- */
+  function isDriveAuthError(err) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    if (code.indexOf('DRIVE_AUTH_') === 0) return true;
+    var msg = String(err.message || '');
+    return /sign in|session expired|authorization|popup|token|401|same google account/i.test(msg);
+  }
+
+  function showDriveAuthRecovery(err, onResume, onCancel) {
+    var d = $('dlg'), f = $('dlgForm');
+    if (!d || !f) return;
+    if (d.open) { try { d.close(); } catch (e) {} }
+    var code = String((err && err.code) || '');
+    var headline = code === 'DRIVE_AUTH_MISMATCH'
+      ? 'Wrong Google account selected'
+      : code === 'DRIVE_AUTH_BLOCKED'
+        ? 'Authorization window was blocked'
+        : code === 'DRIVE_AUTH_TIMEOUT'
+          ? 'Authorization window timed out'
+          : 'Google Drive authorization needed';
+    var detail = (err && err.message) ? err.message : 'Your temporary Google Drive access needs to be refreshed.';
+    var Cloud = root.SadhanaCloud;
+    var acctHint = (Cloud && Cloud.currentUser && Cloud.currentUser.email)
+      ? '<div class="small" style="margin-top:6px">Expected Google account: <b>' + esc(Cloud.currentUser.email) + '</b></div>'
+      : '';
+
+    f.innerHTML =
+      '<b>🔐 ' + esc(headline) + '</b>' +
+      '<div class="small" style="margin-top:8px;color:var(--text);line-height:1.5">' + esc(detail) + '</div>' +
+      acctHint +
+      '<div class="small" style="margin-top:6px">All of your entered details and temporary files are safely preserved. Tap below to authorize Google Drive (<code>drive.file</code> only) and automatically continue.</div>' +
+      '<div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+        '<button type="button" class="btn s" id="darCancel">Not now</button>' +
+        '<button type="button" class="btn s p" id="darRetry">Authorize &amp; Resume</button>' +
+      '</div>';
+    d.onclose = null;
+    d.returnValue = '';
+    d.showModal();
+
+    f.querySelector('#darCancel').onclick = function () {
+      d.close();
+      if (typeof onCancel === 'function') onCancel();
+    };
+    f.querySelector('#darRetry').onclick = async function () {
+      var btn = f.querySelector('#darRetry');
+      btn.disabled = true;
+      btn.textContent = 'Authorizing…';
+      try {
+        if (!Cloud || !Cloud.requestDriveAccess) throw new Error('Cloud sync unavailable');
+        await Cloud.requestDriveAccess({ forceConsent: code === 'DRIVE_AUTH_MISMATCH' || code === 'DRIVE_AUTH_EXPIRED' });
+        d.close();
+        if (typeof onResume === 'function') onResume();
+      } catch (e2) {
+        btn.disabled = false;
+        btn.textContent = 'Authorize & Resume';
+        A.toast((e2 && e2.message) || 'Authorization did not complete');
+      }
+    };
   }
 
   /* ---------- Guest Local Fallback (small metadata only) ---------- */
@@ -130,7 +336,7 @@
         url: '',
         scriptureRefs: BL ? BL.extractScriptureRefs((r.title || '') + ' ' + (r.source || '') + ' ' + (r.body || '')) : [],
         tags: [r.category || 'reference'],
-        storageStatus: 'archived_verified',
+        storageStatus: 'cloud_only',
         status: 'saved',
         favorite: false,
         notes: '',
@@ -202,14 +408,27 @@
       '</div>' +
       '<div class="small" style="margin-bottom:8px">Private searchable archive of devotional audio, PDFs, links, scripture notes, and mentor guidance. Large files stay in Google Drive (0 KB on phone).</div>';
 
-    // Pending Share Target banner (if any staged file awaits Drive upload/confirmation)
+    // Pending Share Target banner (actionable states: uploaded-uncommitted, interrupted, or ready)
     if (ui.pendingShares.length) {
       html += '<div class="banner" style="margin:0 0 8px">' +
-        '<b>📥 ' + ui.pendingShares.length + ' shared item' + (ui.pendingShares.length === 1 ? '' : 's') + ' from WhatsApp ready</b>' +
-        '<div class="small" style="margin-top:2px">Temporary copies stay safe until you confirm saving or uploading to Drive.</div>' +
-        '<div class="row" style="margin:6px 0 0;justify-content:flex-start;gap:6px">' +
-          '<button type="button" class="btn xs p" id="blOpenPendingShare">Review shared item</button>' +
-        '</div>' +
+        '<b>📥 ' + ui.pendingShares.length + ' pending shared item' + (ui.pendingShares.length === 1 ? '' : 's') + '</b>' +
+        '<div class="small" style="margin-top:2px">Temporary copies stay safe until verified in Drive and saved to your Library.</div>' +
+        ui.pendingShares.slice(0, 3).map(function (ps, idx) {
+          var f0 = (ps.files && ps.files[0]) || null;
+          var label = (ps.draft && ps.draft.title) || (f0 && f0.name) || ps.title || 'Shared item';
+          var stText = (ps.verifiedDriveMeta && ps.verifiedDriveMeta.fileId)
+            ? '✓ Uploaded to Drive — finish saving'
+            : ps.lastError
+              ? ('⚠️ Interrupted — tap to resume')
+              : (f0 ? ('Upload pending · ' + fmtSize(f0.size)) : 'Ready to save');
+          var btnText = (ps.verifiedDriveMeta && ps.verifiedDriveMeta.fileId)
+            ? 'Finish saving'
+            : ps.lastError ? 'Resume' : 'Review';
+          return '<div class="row" style="margin:6px 0 0;gap:6px;align-items:center">' +
+            '<div class="small" style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + esc(label.slice(0, 56)) + '</b><br>' + esc(stText) + '</div>' +
+            '<button type="button" class="btn xs p" data-bl-open-share="' + idx + '">' + btnText + '</button>' +
+          '</div>';
+        }).join('') +
       '</div>';
     }
 
@@ -281,7 +500,7 @@
     var BL = getBL();
     var meta = BL.parseItemMeta(it);
     var cm = BL.CATEGORY_META[it.category] || { icon: '📝', label: it.category };
-    var sm = BL.STORAGE_META[it.storageStatus] || { label: it.storageStatus, short: it.storageStatus };
+    var sm = BL.displayStorageStatus(it);
     var safeUrl = BL.safeHref(it.url);
     var driveLink = meta.drive && BL.safeHref(meta.drive.webViewLink);
     var hasArchiveEntry = !!(meta.archive && meta.archive.fileId && meta.archive.entryPath);
@@ -324,8 +543,9 @@
 
     var sugHtml = '';
     if (sugMatch && sugMatch.fileId) {
+      var matchLbl = sugMatch.matchReason === 'filename+size' ? 'filename &amp; size — confirm' : 'filename only — confirm';
       sugHtml = '<div class="soft-card" style="margin:6px 0;padding:8px 10px">' +
-        '<div class="small"><b>Possible Drive match (filename only):</b> ' + esc(sugMatch.name) + (sugMatch.sizeBytes ? ' · ' + fmtSize(sugMatch.sizeBytes) : '') + '</div>' +
+        '<div class="small" style="overflow-wrap:anywhere"><b>Possible Drive match (' + matchLbl + '):</b> ' + esc(sugMatch.name) + (sugMatch.sizeBytes ? ' · ' + fmtSize(sugMatch.sizeBytes) : '') + '</div>' +
         '<div class="row" style="margin:5px 0 0;justify-content:flex-start;gap:6px">' +
           '<button type="button" class="btn xs p" data-bl-confirm-match="' + esc(it.id) + '">✓ Confirm link</button>' +
           '<button type="button" class="btn xs" data-bl-dismiss-match="' + esc(it.id) + '">Not a match</button>' +
@@ -335,7 +555,7 @@
 
     var ctxHtml = '';
     if (meta.context && meta.context.beforeExcerpt) {
-      ctxHtml = '<div class="small" style="margin-top:4px;padding:4px 8px;border-left:2px solid var(--line);color:var(--muted);font-style:italic">' +
+      ctxHtml = '<div class="small" style="margin-top:4px;padding:4px 8px;border-left:2px solid var(--line);color:var(--muted);font-style:italic;overflow-wrap:anywhere">' +
         'In reply to ' + esc(meta.context.beforeSender || 'earlier') + ': “' +
         esc(meta.context.beforeExcerpt.length > 140 ? (meta.context.beforeExcerpt.slice(0, 137) + '…') : meta.context.beforeExcerpt) + '”' +
       '</div>';
@@ -343,14 +563,14 @@
 
     return '<div class="jentry" style="cursor:default">' +
       '<div class="jentry-hd" style="align-items:flex-start">' +
-        '<div style="flex:1;min-width:0"><b>' + cm.icon + ' ' + esc(it.title) + '</b></div>' +
+        '<div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>' + cm.icon + ' ' + esc(it.title) + '</b></div>' +
         '<button type="button" class="btn xs" data-bl-fav="' + esc(it.id) + '" aria-label="Toggle favorite" style="flex:none;padding:2px 8px">' + (it.favorite ? '★' : '☆') + '</button>' +
       '</div>' +
-      '<div class="small" style="margin-top:2px">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (it.storageStatus === 'archived_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span></div>' +
+      '<div class="small" style="margin-top:2px;overflow-wrap:anywhere">' + esc(prov.join(' · ')) + ' · <span class="state-tag' + (sm.kind === 'drive_verified' ? ' completed' : '') + '">' + esc(sm.short) + '</span></div>' +
       (refsHtml ? '<div style="margin-top:4px">' + refsHtml + '</div>' : '') +
       ctxHtml +
-      (it.excerpt ? '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap">' + esc(it.excerpt.length > 260 ? (it.excerpt.slice(0, 257) + '…') : it.excerpt) + '</div>' : '') +
-      (it.notes ? '<div class="small" style="margin-top:3px;color:var(--saf2)">Note: ' + esc(it.notes) + '</div>' : '') +
+      (it.excerpt ? '<div class="small" style="margin-top:4px;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere">' + esc(it.excerpt.length > 260 ? (it.excerpt.slice(0, 257) + '…') : it.excerpt) + '</div>' : '') +
+      (it.notes ? '<div class="small" style="margin-top:3px;color:var(--saf2);overflow-wrap:anywhere">Note: ' + esc(it.notes) + '</div>' : '') +
       sugHtml +
       actionsHtml +
     '</div>';
@@ -374,8 +594,6 @@
     }
     var addBtn = $('blAddMenuBtn');
     if (addBtn) addBtn.onclick = openAddImportMenu;
-    var penBtn = $('blOpenPendingShare');
-    if (penBtn) penBtn.onclick = function () { if (ui.pendingShares[0]) openShareReviewDialog(ui.pendingShares[0]); };
     var clrBook = $('blClearBookF');
     if (clrBook) clrBook.onclick = function () { ui.studyBookFilter = null; render(); };
 
@@ -397,6 +615,12 @@
     if (mb) mb.onclick = function () { ui.limit += 16; render(); };
 
     box.onclick = function (e) {
+      var os = e.target.closest('[data-bl-open-share]');
+      if (os) {
+        var idx = parseInt(os.dataset.blOpenShare, 10) || 0;
+        if (ui.pendingShares[idx]) openShareReviewDialog(ui.pendingShares[idx]);
+        return;
+      }
       var pr = e.target.closest('[data-bl-prayer]');
       if (pr) {
         var card = document.querySelector('details[data-prayer="' + pr.dataset.blPrayer + '"]');
@@ -429,6 +653,7 @@
   /* ---------- Actions: Add / Import Menu ---------- */
   function openAddImportMenu() {
     var d = $('dlg'), f = $('dlgForm');
+    var savedFolder = getSavedArchiveFolder();
     f.innerHTML =
       '<b>📚 Add to Private Bhakti Library</b>' +
       '<p class="small" style="margin:4px 0 10px">Large media stays in Google Drive. Per-file authorization (<code>drive.file</code>) never accesses or modifies your other Drive files.</p>' +
@@ -437,6 +662,12 @@
         '<button type="button" class="btn" id="amDriveZip">🗜️ Index a Drive WhatsApp ZIP (no full download)</button>' +
         '<button type="button" class="btn" id="amLocalImport">📄 Import local WhatsApp .txt or .zip</button>' +
         '<button type="button" class="btn" id="amManual">✍️ Add manual note, quote, or link</button>' +
+      '</div>' +
+      '<div class="soft-card" style="margin-top:10px;padding:8px 10px">' +
+        '<div class="row" style="margin:0;gap:6px">' +
+          '<div class="small" style="flex:1;min-width:0;overflow-wrap:anywhere">📁 Default archive folder: <b>' + esc(savedFolder ? savedFolder.name : 'Not set yet') + '</b></div>' +
+          '<button type="button" class="btn xs" id="amSetFolder">' + (savedFolder ? 'Change' : 'Choose') + '</button>' +
+        '</div>' +
       '</div>' +
       '<input type="file" id="amLocalFile" accept=".txt,.zip,text/plain,application/zip,application/x-zip-compressed" class="hide">' +
       '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn s" value="cancel" formnovalidate>Close</button></div>';
@@ -447,6 +678,17 @@
     f.querySelector('#amPickDrive').onclick = function () { d.close(); handlePickDriveFiles(); };
     f.querySelector('#amDriveZip').onclick = function () { d.close(); handleIndexDriveZip(); };
     f.querySelector('#amManual').onclick = function () { d.close(); openManualAddDialog(); };
+    f.querySelector('#amSetFolder').onclick = async function () {
+      d.close();
+      try {
+        var picked = await chooseArchiveFolder('Select your default private Bhakti Archive folder');
+        if (picked) A.toast('Default archive folder saved: ' + picked.name + ' ✓');
+        else A.toast('Folder selection canceled');
+      } catch (err) {
+        if (isDriveAuthError(err)) showDriveAuthRecovery(err, function () { openAddImportMenu(); });
+        else A.toast((err && err.message) || 'Could not select folder');
+      }
+    };
     var lf = f.querySelector('#amLocalFile');
     f.querySelector('#amLocalImport').onclick = function () { lf.click(); };
     lf.onchange = function () {
@@ -487,7 +729,7 @@
         }
         if (match.kind === 'suggested' && match.item && !match.item.legacyId) {
           var m2 = BL.parseItemMeta(match.item);
-          m2.suggestedDriveMatch = df;
+          m2.suggestedDriveMatch = Object.assign({}, df, { matchReason: match.reason });
           var sugUpd = Object.assign({}, match.item, {
             metaJson: JSON.stringify(m2)
           });
@@ -530,7 +772,8 @@
       if (suggestedLinks && !addedNew && !verifiedLinks) ui.tab = 'review';
       render();
     } catch (err) {
-      A.toast(err && err.message ? err.message : 'Google Drive selection canceled');
+      if (isDriveAuthError(err)) showDriveAuthRecovery(err, handlePickDriveFiles);
+      else A.toast(err && err.message ? err.message : 'Google Drive selection canceled');
     }
   }
 
@@ -546,11 +789,12 @@
 
       // Disaster-recovery backup guardrail (> 1 GB)
       if (zf.sizeBytes > 1024 * 1024 * 1024) {
-        var proceed = confirm(
-          '⚠️ Disaster-Recovery Archive Guardrail\n\n' +
-          '"' + zf.name + '" is ' + (zf.sizeBytes / 1073741824).toFixed(2) + ' GB.\n\n' +
-          'Full WhatsApp media backups should stay as disaster recovery rather than bulk-imported into the Bhakti Library. Only continue if you specifically want to inspect its directory index via Range requests without downloading media.'
-        );
+        var proceed = await inAppConfirm({
+          title: '⚠️ Disaster-Recovery Archive Guardrail',
+          bodyHtml: '<b>' + esc(zf.name) + '</b> is ' + (zf.sizeBytes / 1073741824).toFixed(2) + ' GB.<br><br>Full WhatsApp media backups should remain disaster recovery rather than bulk-imported into the Bhakti Library. Only continue if you specifically want to inspect its directory index via Range requests without downloading media.',
+          okLabel: 'Inspect index only',
+          cancelLabel: 'Cancel'
+        });
         if (!proceed) return;
       }
 
@@ -588,21 +832,26 @@
         );
         return;
       }
-      A.toast(err && err.message ? err.message : 'Could not inspect Drive archive');
+      if (isDriveAuthError(err)) showDriveAuthRecovery(err, handleIndexDriveZip);
+      else A.toast(err && err.message ? err.message : 'Could not inspect Drive archive');
     }
   }
 
   /* ---------- Stage 3: Bounded-Memory Local .txt or .zip Import ---------- */
-  async function handleLocalWhatsAppFile(file) {
+  async function handleLocalWhatsAppFile(file, opts) {
+    var o = opts || {};
     var ZR = getZR();
-    var isZip = /\.zip$/i.test(file.name || '') || /zip/i.test(file.type || '');
+    var fname = o.fileName || (file && file.name) || 'WhatsApp export';
+    var isZip = /\.zip$/i.test(fname) || /zip/i.test((file && file.type) || '');
     try {
       if (isZip) {
         if (file.size > 1024 * 1024 * 1024) {
-          var ok = confirm(
-            '⚠️ Large Disaster-Recovery Archive (' + (file.size / 1073741824).toFixed(2) + ' GB)\n\n' +
-            'Sadhana Japa will read ONLY the ZIP directory index and chat transcript without extracting media to your phone. Continue?'
-          );
+          var ok = await inAppConfirm({
+            title: '⚠️ Large Disaster-Recovery Archive (' + (file.size / 1073741824).toFixed(2) + ' GB)',
+            bodyHtml: 'Sadhana Japa will read ONLY the ZIP directory index and chat transcript without extracting media to your phone. Continue?',
+            okLabel: 'Inspect index only',
+            cancelLabel: 'Cancel'
+          });
           if (!ok) return;
         }
         A.toast('Reading ZIP index (zero media extraction)…');
@@ -612,9 +861,10 @@
         openCuratedImportPreview({
           archiveIndex: index,
           archiveFileId: '',
-          archiveFileName: file.name,
+          archiveFileName: fname,
           chatText: chatText,
-          defaultSource: inferSourceFromFilename(file.name)
+          defaultSource: inferSourceFromFilename(fname),
+          onImported: o.onImported
         });
       } else {
         if (file.size > 25 * 1024 * 1024) {
@@ -625,9 +875,10 @@
         openCuratedImportPreview({
           archiveIndex: null,
           archiveFileId: '',
-          archiveFileName: file.name,
+          archiveFileName: fname,
           chatText: txt,
-          defaultSource: inferSourceFromFilename(file.name)
+          defaultSource: inferSourceFromFilename(fname),
+          onImported: o.onImported
         });
       }
     } catch (err) {
@@ -862,11 +1113,10 @@
       return;
     }
     try {
-      var pickFolder = confirm('Choose a destination folder (e.g. Bhakti Archive) in Google Drive?\n\nPress OK to pick a folder, or Cancel to save in your private Drive root.');
-      var folderId = '';
-      if (pickFolder) {
-        var folders = await DC.pickFiles({ foldersOnly: true, title: 'Select destination folder (e.g. Bhakti Archive)' });
-        if (folders && folders[0]) folderId = folders[0].fileId;
+      var folder = await ensureArchiveFolder();
+      if (!folder || !folder.folderId) {
+        A.toast('Folder selection canceled — nothing was uploaded to Drive root.');
+        return;
       }
       A.toast('Extracting single entry via Range request…');
       var res = await DC.extractEntryFromDriveArchive(meta.archive.fileId, meta.archive);
@@ -874,7 +1124,8 @@
         blob: res.blob,
         name: BL.basenameOf(meta.archive.entryPath || it.title),
         mimeType: res.mimeType,
-        parentFolderId: folderId
+        parentFolderId: folder.folderId,
+        folderName: folder.name
       });
       if (!uploaded || !uploaded.verified) return;
       meta.drive = uploaded;
@@ -884,10 +1135,11 @@
         metaJson: JSON.stringify(meta)
       });
       await A.saveLibraryItem(updated);
-      A.toast('Saved & verified as standalone Drive file ✓ Original archive untouched 🙏');
+      A.toast('Saved & verified in ' + folder.name + ' ✓ Original archive untouched 🙏');
       render();
     } catch (err) {
-      A.toast(err && err.message ? err.message : 'Extraction canceled');
+      if (isDriveAuthError(err)) showDriveAuthRecovery(err, function () { extractArchiveEntryToDrive(itemId); });
+      else A.toast(err && err.message ? err.message : 'Extraction canceled');
     }
   }
 
@@ -902,7 +1154,8 @@
       var res = await DC.fetchStandaloneBlob(meta.drive.fileId);
       openEphemeralBlobPreview(it.title, res.blob, res.meta.mimeType || meta.mimeType);
     } catch (err) {
-      A.toast(err && err.message ? err.message : 'Could not preview file');
+      if (isDriveAuthError(err)) showDriveAuthRecovery(err, function () { previewStandaloneDriveItem(itemId); });
+      else A.toast(err && err.message ? err.message : 'Could not preview file');
     }
   }
 
@@ -910,207 +1163,382 @@
     revokePreviewUrl();
     ui.activePreviewUrl = URL.createObjectURL(blob);
     var d = $('dlg'), f = $('dlgForm');
+    if (d.open) { try { d.close(); } catch (e) {} }
     var m = String(mimeType || blob.type || '').toLowerCase();
     var body = '';
     if (m.indexOf('audio/') === 0) {
       body = '<audio controls autoplay playsinline src="' + ui.activePreviewUrl + '" style="width:100%;margin-top:8px"></audio>';
     } else if (m.indexOf('image/') === 0) {
-      body = '<img src="' + ui.activePreviewUrl + '" alt="' + esc(title) + '" style="max-width:100%;max-height:60vh;border-radius:12px;margin-top:8px;display:block">';
+      body = '<img src="' + ui.activePreviewUrl + '" alt="' + esc(title) + '" style="max-width:100%;max-height:58vh;border-radius:12px;margin-top:8px;display:block">';
     } else if (m.indexOf('video/') === 0) {
-      body = '<video controls playsinline src="' + ui.activePreviewUrl + '" style="max-width:100%;max-height:55vh;border-radius:12px;margin-top:8px"></video>';
+      body = '<video controls playsinline src="' + ui.activePreviewUrl + '" style="max-width:100%;max-height:52vh;border-radius:12px;margin-top:8px"></video>';
     } else {
       body = '<div class="small" style="margin-top:8px">File retrieved safely (' + fmtSize(blob.size) + '). Tap below to view or download temporarily.</div>' +
         '<div class="row" style="justify-content:flex-start"><a class="btn s p" target="_blank" rel="noopener" href="' + ui.activePreviewUrl + '" download="' + esc(title) + '">Open / Save temporarily</a></div>';
     }
-    f.innerHTML = '<b>' + esc(title) + '</b><div class="small">Temporary in-memory preview · cleared when closed (0 KB stored on phone).</div>' +
+    f.innerHTML = '<b style="overflow-wrap:anywhere">' + esc(title) + '</b><div class="small">Temporary in-memory preview · cleared when closed (0 KB stored on phone).</div>' +
       body + '<div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn s p" value="cancel" formnovalidate>Close</button></div>';
     d.onclose = function () { revokePreviewUrl(); };
     d.returnValue = '';
     d.showModal();
   }
 
-  function runResumableUploadWithProgress(opts) {
-    var DC = getDC();
+  function showProgressModal(title, initialStatus) {
     var d = $('dlg'), f = $('dlgForm');
-    f.innerHTML = '<b>☁️ Uploading to Private Google Drive</b>' +
-      '<div class="small" id="upStatus" style="margin-top:6px">Checking Drive account &amp; quota…</div>' +
-      '<div style="background:var(--track);height:10px;border-radius:999px;overflow:hidden;margin:10px 0"><div id="upBar" style="height:100%;width:0%;background:var(--saf);transition:width .2s"></div></div>' +
-      '<div class="small" id="upBytes">0%</div>';
+    if (d.open) { try { d.close(); } catch (e) {} }
+    f.innerHTML =
+      '<b>' + esc(title || '☁️ Saving to Private Bhakti Library') + '</b>' +
+      '<div class="small" id="upStatus" style="margin-top:6px;color:var(--text);overflow-wrap:anywhere">' + esc(initialStatus || 'Preparing…') + '</div>' +
+      '<div style="background:var(--track);height:10px;border-radius:999px;overflow:hidden;margin:10px 0"><div id="upBar" style="height:100%;width:8%;background:var(--saf);transition:width .2s"></div></div>' +
+      '<div class="small" id="upBytes">Working…</div>';
     d.onclose = null;
     d.returnValue = '';
     d.showModal();
+    return {
+      update: function (statusText, pct, subText) {
+        var b = f.querySelector('#upBar'), s = f.querySelector('#upStatus'), bt = f.querySelector('#upBytes');
+        if (s && statusText != null) s.textContent = statusText;
+        if (b && pct != null) b.style.width = Math.max(4, Math.min(100, pct)) + '%';
+        if (bt && subText != null) bt.textContent = subText;
+      },
+      close: function () {
+        if (d.open) { try { d.close(); } catch (e) {} }
+      }
+    };
+  }
 
+  function runResumableUploadWithProgress(opts) {
+    var DC = getDC();
+    var prog = opts.progressModal || showProgressModal('☁️ Uploading to Private Google Drive', 'Checking Drive account & quota…');
     return DC.uploadFileResumable(Object.assign({}, opts, {
       onProgress: function (p) {
-        var b = f.querySelector('#upBar'), s = f.querySelector('#upStatus'), bt = f.querySelector('#upBytes');
-        if (b) b.style.width = p.pct + '%';
-        if (s) s.textContent = p.pct >= 100 ? 'Verifying uploaded file in Google Drive…' : ('Uploading ' + opts.name + '…');
-        if (bt) bt.textContent = p.pct + '% (' + fmtSize(p.uploadedBytes) + ' / ' + fmtSize(p.totalBytes) + ')';
+        prog.update(
+          p.pct >= 100 ? 'Verifying uploaded file in Google Drive…' : ('Uploading ' + opts.name + (opts.folderName ? (' to ' + opts.folderName) : '') + '…'),
+          Math.min(88, Math.max(10, Math.round(p.pct * 0.85))),
+          p.pct + '% (' + fmtSize(p.uploadedBytes) + ' / ' + fmtSize(p.totalBytes) + ')'
+        );
       }
     })).then(function (verifiedMeta) {
-      d.close();
+      if (!opts.progressModal) prog.close();
       return verifiedMeta;
     }).catch(function (err) {
-      d.close();
+      if (!opts.progressModal) prog.close();
       throw err;
     });
   }
 
-  /* ---------- Stage 4: Android Share Target Review Dialog ---------- */
+  /* ---------- Stage 4: Crash-Safe, Idempotent Android Share Target Review Dialog ---------- */
   function openShareReviewDialog(rec) {
     var BL = getBL(), DC = getDC();
     if (!rec || !BL) return;
     var firstFile = (rec.files && rec.files[0]) || null;
 
-    // If user shared a WhatsApp .txt or .zip directly from Android Share Sheet -> route straight to Curated Importer!
+    // Shared WhatsApp .txt or .zip -> route straight to Curated Importer & clear inbox ONLY after import commits!
     if (firstFile && /\.(txt|zip)$/i.test(firstFile.name || '')) {
-      handleLocalWhatsAppFile(firstFile.blob).then(function () {
-        // Delete temporary share only after import completes (handled via onImported? Keep until user dismisses or imports)
+      handleLocalWhatsAppFile(firstFile.blob, {
+        fileName: firstFile.name,
+        onImported: async function () {
+          await deletePendingShare(rec.id);
+          ui.pendingShares = await listPendingShares();
+          render();
+        }
       });
       return;
     }
 
-    var combinedText = [rec.text || '', rec.url || ''].filter(Boolean).join('\n').trim();
-    var urls = BL.extractUrls(combinedText);
-    var refs = BL.extractScriptureRefs((rec.title || '') + ' ' + combinedText);
-    var defTitle = BL.sanitizeText(rec.title || (firstFile && firstFile.name) || (combinedText.split('\n')[0] || 'Shared from WhatsApp'), 180);
-    var defCat = BL.categorizeItem({ filename: firstFile && firstFile.name, mimeType: firstFile && firstFile.type, title: defTitle, excerpt: combinedText, url: urls[0] || '', scriptureRefs: refs });
+    // Clean WhatsApp boilerplate & contact links while preserving genuine captions & URLs
+    var cleaned = BL.cleanSharedWhatsAppContent({
+      title: rec.title || '',
+      text: rec.text || '',
+      url: rec.url || '',
+      fileName: firstFile ? firstFile.name : '',
+      mimeType: firstFile ? firstFile.type : ''
+    });
+
+    // Restore any previously entered draft values (survives OAuth retries, folder cancels, and restarts!)
+    var draft = Object.assign({
+      title: cleaned.title,
+      category: cleaned.category,
+      sourceType: 'share_target',
+      excerpt: cleaned.excerpt,
+      url: cleaned.url
+    }, rec.draft || {});
+
+    var alreadyVerifiedDrive = !!(rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId && rec.verifiedDriveMeta.verified);
+    var savedFolder = getSavedArchiveFolder();
 
     var d = $('dlg'), f = $('dlgForm');
+    if (d.open) { try { d.close(); } catch (e) {} }
+
+    var sourceChips = [
+      ['whatsapp_anjana', 'Anjana'],
+      ['whatsapp_raj', 'Raj'],
+      ['whatsapp_gita_group', 'Gita Study'],
+      ['share_target', 'WhatsApp'],
+      ['manual', 'Personal']
+    ];
+
+    var fileBannerHtml = '';
+    if (alreadyVerifiedDrive) {
+      fileBannerHtml =
+        '<div class="soft-card" style="margin:8px 0;padding:8px 10px;border-color:var(--ok)">' +
+          '<b style="overflow-wrap:anywhere">✓ Already verified in Google Drive</b>' +
+          '<div class="small" style="overflow-wrap:anywhere">' + esc(rec.verifiedDriveMeta.name || (firstFile && firstFile.name) || 'Drive file') +
+          (rec.verifiedDriveMeta.sizeBytes ? (' · ' + fmtSize(rec.verifiedDriveMeta.sizeBytes)) : '') +
+          ' · No re-upload needed. Tap Finish saving below.</div>' +
+        '</div>';
+    } else if (firstFile) {
+      fileBannerHtml =
+        '<div class="soft-card" style="margin:8px 0;padding:8px 10px">' +
+          '<b style="overflow-wrap:anywhere">📎 ' + esc(firstFile.name) + '</b>' +
+          '<div class="small">' + fmtSize(firstFile.size) + ' · Staged safely until verified in Drive &amp; saved</div>' +
+          '<div class="row" style="margin:6px 0 0;gap:6px;align-items:center">' +
+            '<div class="small" style="flex:1;min-width:0;overflow-wrap:anywhere" id="shFolderLbl">📁 Destination: <b>' + esc(savedFolder ? savedFolder.name : 'Choose folder on save') + '</b></div>' +
+            '<button type="button" class="btn xs" id="shChgFolder">' + (savedFolder ? 'Change' : 'Choose') + '</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    var errBannerHtml = rec.lastError
+      ? '<div class="banner" style="margin:8px 0;padding:8px 10px"><div class="small" style="color:var(--text);overflow-wrap:anywhere"><b>Previous attempt paused:</b> ' + esc(rec.lastError) + '</div></div>'
+      : '';
+
     f.innerHTML =
       '<b>📥 Save Shared Resource</b>' +
-      '<div class="small" style="margin-top:4px">Shared from Android. Nothing is saved or purged until you confirm.</div>' +
-      (firstFile ? '<div class="soft-card" style="margin:8px 0;padding:8px 10px"><b>📎 ' + esc(firstFile.name) + '</b><div class="small">' + fmtSize(firstFile.size) + ' · Staged safely until verified in Drive</div></div>' : '') +
-      '<label class="f"><span>Title</span><input type="text" id="shTitle" value="' + esc(defTitle) + '"></label>' +
+      '<div class="small" style="margin-top:4px">' +
+        (cleaned.strippedBoilerplate ? 'Cleaned WhatsApp boilerplate automatically. ' : '') +
+        'Review if needed, then tap Save.' +
+      '</div>' +
+      errBannerHtml +
+      fileBannerHtml +
+      '<label class="f"><span>Title</span><input type="text" id="shTitle" value="' + esc(draft.title) + '"></label>' +
+      '<div style="margin:6px 0">' +
+        '<div class="small" style="margin-bottom:4px">Source attribution</div>' +
+        '<div class="qchips" id="shSrcChips">' +
+          sourceChips.map(function (s) {
+            return '<button type="button" class="chip' + (draft.sourceType === s[0] ? ' on' : '') + '" data-shsrc="' + s[0] + '">' + esc(s[1]) + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>' +
       '<div class="grid2">' +
         '<label class="f"><span>Category</span><select id="shCat">' +
-          BL.CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (c === defCat ? ' selected' : '') + '>' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
+          BL.CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (c === draft.category ? ' selected' : '') + '>' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
         '</select></label>' +
-        '<label class="f"><span>Source</span><select id="shSrc">' +
-          [['share_target', 'WhatsApp Share'], ['whatsapp_gita_group', 'Gita Study Group'], ['whatsapp_anjana', 'Anjana'], ['whatsapp_raj', 'Raj']].map(function (s) {
-            return '<option value="' + s[0] + '">' + s[1] + '</option>';
+        '<label class="f"><span>Source (all)</span><select id="shSrc">' +
+          sourceChips.concat([['drive', 'Google Drive']]).map(function (s) {
+            return '<option value="' + s[0] + '"' + (draft.sourceType === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
           }).join('') +
         '</select></label>' +
       '</div>' +
-      '<label class="f"><span>Text / caption</span><textarea id="shText" style="min-height:75px;font-family:var(--sans)">' + esc(combinedText) + '</textarea></label>' +
+      '<label class="f"><span>Caption / notes</span><textarea id="shText" style="min-height:70px;font-family:var(--sans)">' + esc(draft.excerpt) + '</textarea></label>' +
       (!firstFile ? '<input type="file" id="shAttachIn" class="hide">' : '') +
       '<div class="row" style="margin-top:12px;flex-wrap:wrap;justify-content:flex-start;gap:6px">' +
-        (firstFile ? '<button type="button" class="btn s p" id="shUploadDrive">☁️ Upload to Drive &amp; save</button>' : '<button type="button" class="btn s" id="shAttachBtn">📎 Attach file</button>') +
-        '<button type="button" class="btn s' + (firstFile ? '' : ' p') + '" id="shSaveMeta">' + (firstFile ? 'Save metadata (upload later)' : 'Save to Library') + '</button>' +
-        '<button type="button" class="btn xs" id="shDiscard">Discard share</button>' +
+        (alreadyVerifiedDrive
+          ? '<button type="button" class="btn s p" id="shFinishVerified">✓ Finish saving to Library</button>'
+          : (firstFile
+            ? '<button type="button" class="btn s p" id="shUploadDrive">☁️ Save &amp; Upload to Drive</button>'
+            : '<button type="button" class="btn s p" id="shSaveMeta">✓ Save to Library</button>')) +
+        (!firstFile ? '<button type="button" class="btn s" id="shAttachBtn">📎 Attach file</button>' : '') +
+        (firstFile && !alreadyVerifiedDrive ? '<button type="button" class="btn xs" id="shLinkExisting">🔗 Already in Drive? Link file</button>' : '') +
+        (firstFile && !alreadyVerifiedDrive ? '<button type="button" class="btn xs" id="shSaveMeta">Save metadata (upload later)</button>' : '') +
+        '<button type="button" class="btn xs" id="shDiscard">Discard</button>' +
       '</div>';
+
     d.onclose = null;
     d.returnValue = '';
     d.showModal();
+
+    // Sync source chips <-> select
+    var srcSel = f.querySelector('#shSrc');
+    var srcChipBox = f.querySelector('#shSrcChips');
+    function syncSourceChips(val) {
+      if (srcSel) srcSel.value = val;
+      if (srcChipBox) {
+        srcChipBox.querySelectorAll('[data-shsrc]').forEach(function (b) {
+          b.classList.toggle('on', b.dataset.shsrc === val);
+        });
+      }
+    }
+    if (srcChipBox) {
+      srcChipBox.onclick = function (e) {
+        var b = e.target.closest('[data-shsrc]');
+        if (!b) return;
+        syncSourceChips(b.dataset.shsrc);
+      };
+    }
+    if (srcSel) srcSel.onchange = function () { syncSourceChips(srcSel.value); };
+
+    // Capture current form edits BEFORE any DOM mutation or async workflow!
+    function captureDraft() {
+      var tEl = f.querySelector('#shTitle');
+      var cEl = f.querySelector('#shCat');
+      var sEl = f.querySelector('#shSrc');
+      var xEl = f.querySelector('#shText');
+      return {
+        title: BL.sanitizeText(tEl ? tEl.value : draft.title, 220) || draft.title,
+        category: cEl ? cEl.value : draft.category,
+        sourceType: sEl ? sEl.value : draft.sourceType,
+        excerpt: BL.sanitizeText(xEl ? xEl.value : draft.excerpt, 2500),
+        url: draft.url || ''
+      };
+    }
+
+    var chgFolderBtn = f.querySelector('#shChgFolder');
+    if (chgFolderBtn) {
+      chgFolderBtn.onclick = async function () {
+        rec.draft = captureDraft();
+        await putPendingShare(rec);
+        d.close();
+        try {
+          var picked = await chooseArchiveFolder('Select your default private Bhakti Archive folder');
+          if (picked) A.toast('Destination folder set: ' + picked.name + ' ✓');
+          else A.toast('Folder selection canceled');
+          openShareReviewDialog(rec);
+        } catch (err) {
+          if (isDriveAuthError(err)) {
+            showDriveAuthRecovery(err, function () { openShareReviewDialog(rec); }, function () { openShareReviewDialog(rec); });
+          } else {
+            A.toast((err && err.message) || 'Could not change folder');
+            openShareReviewDialog(rec);
+          }
+        }
+      };
+    }
 
     var attachBtn = f.querySelector('#shAttachBtn');
     var attachIn = f.querySelector('#shAttachIn');
     if (attachBtn && attachIn) {
       attachBtn.onclick = function () { attachIn.click(); };
-      attachIn.onchange = function () {
+      attachIn.onchange = async function () {
         var picked = attachIn.files && attachIn.files[0];
         if (!picked) return;
+        rec.draft = captureDraft();
+        rec.files = [{ name: picked.name, type: picked.type || 'application/octet-stream', size: picked.size, blob: picked }];
+        await putPendingShare(rec);
         d.close();
-        openShareReviewDialog(Object.assign({}, rec, {
-          title: f.querySelector('#shTitle').value || rec.title,
-          text: f.querySelector('#shText').value || rec.text,
-          files: [{ name: picked.name, type: picked.type || 'application/octet-stream', size: picked.size, blob: picked }]
-        }));
+        openShareReviewDialog(rec);
       };
     }
 
-    async function saveRecord(driveMeta, storageStatus) {
-      var title = BL.sanitizeText(f.querySelector('#shTitle').value, 220) || defTitle;
-      var cat = f.querySelector('#shCat').value;
-      var src = f.querySelector('#shSrc').value;
-      var body = BL.sanitizeText(f.querySelector('#shText').value, 2500);
-      var itemRefs = BL.extractScriptureRefs(title + ' ' + body);
-      var itemUrls = BL.extractUrls(body);
-      var fp = driveMeta
-        ? BL.fingerprintResource({ driveFileId: driveMeta.fileId })
-        : (firstFile
-          ? BL.fingerprintAttachment({ sourceType: src, attachmentName: firstFile.name, sizeBytes: firstFile.size })
-          : BL.fingerprintResource({ sourceType: src, url: itemUrls[0] || '', title: title, excerpt: body }));
-      var item = {
-        fingerprint: fp,
-        entityType: firstFile ? 'attachment' : 'resource',
-        title: title,
-        category: cat,
-        sourceType: src,
-        sourceLabel: BL.SOURCE_LABELS[src] || 'Shared',
-        sender: src === 'whatsapp_anjana' ? 'Anjana' : src === 'whatsapp_raj' ? 'Raj' : '',
-        originDate: A.todayKey(),
-        originTimestamp: Date.now(),
-        excerpt: body,
-        url: itemUrls[0] || '',
-        scriptureRefs: itemRefs,
-        tags: [cat, 'shared'],
-        storageStatus: storageStatus,
-        status: storageStatus === 'upload_pending' ? 'inbox' : 'saved',
-        favorite: false,
-        notes: '',
-        metaJson: JSON.stringify({
-          drive: driveMeta || null,
-          attachmentName: firstFile ? firstFile.name : '',
-          sizeBytes: firstFile ? firstFile.size : 0,
-          mimeType: firstFile ? firstFile.type : ''
-        })
-      };
-      await A.saveLibraryItem(item);
-      // ONLY purge the temporary staged file once verified in Drive (or for text-only shares once saved in Firestore!)
-      if (!firstFile || (driveMeta && driveMeta.verified)) {
-        await deletePendingShare(rec.id);
+    async function executeWorkflow(mode, capturedDraft) {
+      var activeDraft = capturedDraft || captureDraft();
+      var prog = showProgressModal(
+        mode === 'metadata_only' ? '📚 Saving to Bhakti Library' : '☁️ Archiving to Private Bhakti Library',
+        'Preparing…'
+      );
+      try {
+        var res = await BL.runShareFinalization({
+          rec: rec,
+          draft: activeDraft,
+          mode: mode,
+          todayKey: A.todayKey(),
+          putPending: putPendingShare,
+          deletePending: deletePendingShare,
+          saveLibraryItem: A.saveLibraryItem,
+          resolveFolder: async function () {
+            prog.close();
+            var folder = await ensureArchiveFolder();
+            if (folder && folder.folderId) {
+              prog = showProgressModal('☁️ Uploading to ' + folder.name, 'Checking Drive quota…');
+            }
+            return folder;
+          },
+          pickExistingDriveFile: async function () {
+            prog.close();
+            var picked = await DC.pickFiles({ multiSelect: false, title: 'Select the file already uploaded to your Bhakti Archive' });
+            if (picked && picked[0]) {
+              prog = showProgressModal('📚 Linking Drive File', 'Saving metadata to Bhakti Library…');
+              return picked[0];
+            }
+            return null;
+          },
+          uploadFile: async function (upOpts) {
+            return await runResumableUploadWithProgress(Object.assign({}, upOpts, {
+              folderName: (getSavedArchiveFolder() && getSavedArchiveFolder().name) || 'Google Drive',
+              progressModal: prog
+            }));
+          },
+          onStage: function (stage, msg) {
+            var pctMap = { folder: 12, linking: 25, uploading: 35, saving: 90, cleanup: 96, completed: 100 };
+            prog.update(msg, pctMap[stage] || 50, stage === 'saving' ? 'Saving to Firestore…' : stage === 'cleanup' ? 'Clearing local temp copy…' : '');
+          }
+        });
+        prog.close();
         ui.pendingShares = await listPendingShares();
+        render();
+        if (res.cleanedUp && res.driveMeta) {
+          A.toast('Saved & verified in Drive ✓ Local temp cleared 🙏');
+        } else if (res.cleanedUp) {
+          A.toast('Saved to Bhakti Library ✓ 🙏');
+        } else {
+          A.toast('Metadata saved (Upload pending — temp copy kept safely)');
+        }
+      } catch (err) {
+        prog.close();
+        ui.pendingShares = await listPendingShares();
+        render();
+        if (err && (err.code === 'FOLDER_SELECTION_CANCELED' || err.code === 'PICK_CANCELED')) {
+          A.toast(err.message);
+          openShareReviewDialog(rec);
+          return;
+        }
+        if (isDriveAuthError(err)) {
+          showDriveAuthRecovery(
+            err,
+            function () { executeWorkflow(mode, activeDraft); },
+            function () { openShareReviewDialog(rec); }
+          );
+          return;
+        }
+        // Show clear actionable failure dialog (preserving verifiedDriveMeta so retry never re-uploads!)
+        var driveDone = !!(rec.verifiedDriveMeta && rec.verifiedDriveMeta.fileId);
+        var retryNow = await inAppConfirm({
+          title: driveDone ? '✓ Uploaded to Drive — Library save paused' : '⚠️ Upload interrupted',
+          bodyHtml: (driveDone
+            ? 'Your file is already uploaded and verified in Google Drive (<b>' + esc(rec.verifiedDriveMeta.name || '') + '</b>). Saving its Library record failed:<br><br><i>' + esc(err && err.message || 'Network or permission error') + '</i><br><br>Tap <b>Finish saving</b> to retry without uploading again.'
+            : 'The upload did not complete:<br><br><i>' + esc(err && err.message || 'Network error') + '</i><br><br>Your temporary copy and entered details are safely preserved.'),
+          okLabel: driveDone ? 'Finish saving' : 'Retry now',
+          cancelLabel: 'Back to review'
+        });
+        if (retryNow) executeWorkflow(mode, activeDraft);
+        else openShareReviewDialog(rec);
       }
-      render();
     }
+
+    var finBtn = f.querySelector('#shFinishVerified');
+    if (finBtn) finBtn.onclick = function () { executeWorkflow('upload'); };
 
     var upBtn = f.querySelector('#shUploadDrive');
-    if (upBtn && firstFile && DC) {
-      upBtn.onclick = async function () {
-        d.close();
-        try {
-          var pickFolder = confirm('Choose your Bhakti Archive folder in Google Drive?\n\nPress OK to pick a folder, or Cancel to save in your private Drive root.');
-          var folderId = '';
-          if (pickFolder) {
-            var folders = await DC.pickFiles({ foldersOnly: true, title: 'Select Bhakti Archive folder' });
-            if (folders && folders[0]) folderId = folders[0].fileId;
-          }
-          var verified = await runResumableUploadWithProgress({
-            blob: firstFile.blob,
-            name: firstFile.name,
-            mimeType: firstFile.type,
-            parentFolderId: folderId
-          });
-          if (verified && verified.verified) {
-            await saveRecord(verified, 'archived_verified');
-            A.toast('Verified in Google Drive & local temp cleared ✓ 🙏');
-          }
-        } catch (err) {
-          A.toast(err && err.message ? err.message : 'Upload interrupted — local copy kept safely');
-        }
-      };
-    }
+    if (upBtn && firstFile && DC) upBtn.onclick = function () { executeWorkflow('upload'); };
 
-    f.querySelector('#shSaveMeta').onclick = async function () {
-      try {
-        await saveRecord(null, firstFile ? 'upload_pending' : 'archived_verified');
-        d.close();
-        A.toast(firstFile ? 'Metadata saved (marked Upload pending; local file kept safe)' : 'Saved to Bhakti Library 🙏');
-      } catch (err) {
-        A.toast('Could not save right now');
-      }
-    };
+    var linkBtn = f.querySelector('#shLinkExisting');
+    if (linkBtn && firstFile && DC) linkBtn.onclick = function () { executeWorkflow('link_existing'); };
+
+    var saveMetaBtn = f.querySelector('#shSaveMeta');
+    if (saveMetaBtn) saveMetaBtn.onclick = function () { executeWorkflow('metadata_only'); };
+
     f.querySelector('#shDiscard').onclick = async function () {
-      if (!confirm('Discard this temporary shared item?')) return;
+      rec.draft = captureDraft();
+      await putPendingShare(rec);
+      var ok = await inAppConfirm({
+        title: 'Discard temporary shared item?',
+        bodyHtml: 'This removes only the temporary staged copy inside Sadhana Japa. Your original WhatsApp file is never touched.',
+        okLabel: 'Discard share',
+        cancelLabel: 'Keep it',
+        danger: true
+      });
+      if (!ok) {
+        openShareReviewDialog(rec);
+        return;
+      }
       await deletePendingShare(rec.id);
       ui.pendingShares = await listPendingShares();
-      d.close();
       render();
+      A.toast('Temporary share discarded');
     };
   }
 
-  /* ---------- Manual Add, Edit & Ecosystem Bridges ---------- */
+  /* ---------- Manual Add, Non-Destructive Edit/Reclassify & Ecosystem Bridges ---------- */
   function openManualAddDialog() {
     var BL = getBL();
     A.dialog(
@@ -1122,7 +1550,7 @@
         '</select></label>' +
         '<label class="f"><span>Source / Speaker</span><input type="text" id="mlSender" placeholder="e.g. Śrīla Prabhupāda, Anjana"></label>' +
       '</div>' +
-      '<label class="f"><span>Link (optional)</span><input type="url" id="mlUrl" style="width:100%" placeholder="https://vedabase.io/... or YouTube URL"></label>' +
+      '<label class="f"><span>Link (optional)</span><input type="url" id="mlUrl" placeholder="https://vedabase.io/... or YouTube URL"></label>' +
       '<label class="f"><span>Quote, summary, or reflection</span><textarea id="mlBody" style="min-height:85px;font-family:var(--sans)" placeholder="Write or paste devotional text…"></textarea></label>',
       async function (f) {
         var title = BL.sanitizeText(f.querySelector('#mlTitle').value, 220);
@@ -1146,7 +1574,7 @@
           url: url,
           scriptureRefs: refs,
           tags: [cat],
-          storageStatus: url ? 'cloud_only' : 'archived_verified',
+          storageStatus: 'cloud_only',
           status: 'saved',
           favorite: false,
           notes: '',
@@ -1159,32 +1587,48 @@
     );
   }
 
-  function openEditDialog(itemId) {
+  async function openEditDialog(itemId) {
     var BL = getBL();
     var it = findItem(itemId);
     if (!it) return;
     if (it.legacyId) {
-      if (confirm('Remove "' + it.title + '" from your legacy Reference Library notes?')) {
+      var ok = await inAppConfirm({
+        title: 'Remove legacy Reference Library note?',
+        bodyHtml: 'Remove <b>' + esc(it.title) + '</b> from your legacy Reference Library notes?',
+        okLabel: 'Remove',
+        cancelLabel: 'Keep',
+        danger: true
+      });
+      if (ok) {
         var S = A.getState();
         S.settings.refLibrary = (S.settings.refLibrary || []).filter(function (x) { return x.id !== it.legacyId; });
         A.persistProfile();
         render();
+        A.toast('Removed');
       }
       return;
     }
+    var sm = BL.displayStorageStatus(it);
     A.dialog(
-      '<b>Edit · ' + esc(it.title) + '</b>' +
+      '<b style="overflow-wrap:anywhere">Edit · ' + esc(it.title.slice(0, 80)) + '</b>' +
+      '<div class="small" style="margin:4px 0 8px">Storage: <b>' + esc(sm.label) + '</b></div>' +
       '<label class="f"><span>Title</span><input type="text" id="elTitle" value="' + esc(it.title) + '"></label>' +
       '<div class="grid2">' +
         '<label class="f"><span>Category</span><select id="elCat">' +
           BL.CATEGORIES.map(function (c) { return '<option value="' + c + '"' + (c === it.category ? ' selected' : '') + '>' + BL.CATEGORY_META[c].label + '</option>'; }).join('') +
         '</select></label>' +
-        '<label class="f"><span>Status</span><select id="elStatus">' +
-          [['saved', 'Saved'], ['inbox', 'Review queue'], ['archived', 'Archived']].map(function (s) {
-            return '<option value="' + s[0] + '"' + (s[0] === it.status ? ' selected' : '') + '>' + s[1] + '</option>';
+        '<label class="f"><span>Source</span><select id="elSrc">' +
+          BL.SOURCE_TYPES.map(function (st) {
+            return '<option value="' + st + '"' + (st === it.sourceType ? ' selected' : '') + '>' + esc(BL.SOURCE_LABELS[st] || st) + '</option>';
           }).join('') +
         '</select></label>' +
       '</div>' +
+      '<label class="f"><span>Status</span><select id="elStatus">' +
+        [['saved', 'Saved in Library'], ['inbox', 'Review queue'], ['archived', 'Archived / Hidden (non-destructive)']].map(function (s) {
+          return '<option value="' + s[0] + '"' + (s[0] === it.status ? ' selected' : '') + '>' + s[1] + '</option>';
+        }).join('') +
+      '</select></label>' +
+      '<label class="f"><span>Link (optional)</span><input type="url" id="elUrl" value="' + esc(it.url || '') + '" placeholder="https://…"></label>' +
       '<label class="f"><span>Personal reflection / study note</span><textarea id="elNotes" style="min-height:80px;font-family:var(--sans)">' + esc(it.notes || '') + '</textarea></label>' +
       '<label class="chk"><input type="checkbox" id="elDel"> Remove this library entry (never deletes Drive files)</label>',
       async function (f) {
@@ -1194,10 +1638,14 @@
           A.toast('Removed from library (Drive files untouched)');
           return;
         }
+        var newSrc = f.querySelector('#elSrc').value;
         var upd = Object.assign({}, it, {
           title: BL.sanitizeText(f.querySelector('#elTitle').value, 220) || it.title,
           category: f.querySelector('#elCat').value,
+          sourceType: newSrc,
+          sourceLabel: BL.SOURCE_LABELS[newSrc] || it.sourceLabel,
           status: f.querySelector('#elStatus').value,
+          url: BL.safeHref(f.querySelector('#elUrl').value),
           notes: BL.sanitizeText(f.querySelector('#elNotes').value, 1500)
         });
         await A.saveLibraryItem(upd);
@@ -1237,7 +1685,7 @@
     var it = findItem(itemId);
     if (!it) return;
     A.dialog(
-      '<b>🎧 Log hearing</b><div class="small" style="margin:4px 0 8px">' + esc(it.title) + ' (counted as hearing, never as japa rounds).</div>' +
+      '<b>🎧 Log hearing</b><div class="small" style="margin:4px 0 8px;overflow-wrap:anywhere">' + esc(it.title) + ' (counted as hearing, never as japa rounds).</div>' +
       '<label class="f"><span>Minutes heard</span><input type="number" id="lhMin" min="1" max="600" value="20"></label>',
       function (f) {
         var mins = Math.max(1, parseInt(f.querySelector('#lhMin').value, 10) || 20);
@@ -1326,6 +1774,11 @@
     saveGuestLibrary: saveGuestLibrary,
     clearGuestLibrary: clearGuestLibrary,
     filterByBook: filterByBook,
-    checkShareTargetOnLoad: checkShareTargetOnLoad
+    checkShareTargetOnLoad: checkShareTargetOnLoad,
+    getSavedArchiveFolder: getSavedArchiveFolder,
+    chooseArchiveFolder: chooseArchiveFolder,
+    resetArchiveFolder: resetArchiveFolder,
+    isDriveAuthError: isDriveAuthError,
+    showDriveAuthRecovery: showDriveAuthRecovery
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

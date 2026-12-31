@@ -334,7 +334,7 @@ test('Phase 3: Unified Scripture (never auto-marks read on link open), Reference
   inc.history['2026-12-28'] = { rounds: 16, target: 16 };
   inc.history['2026-12-29'] = { rounds: 16, target: 16 };
   const backup = SC.buildVersionedBackup(inc);
-  assert.equal(backup.schemaVersion, 2);
+  assert.equal(backup.schemaVersion, 3);
   assert.equal(backup.includesLocalAudio, false);
   const preview = SC.parseAndPreviewBackup(JSON.stringify(backup), cur);
   assert.equal(preview.ok, true);
@@ -580,11 +580,17 @@ test('Bhakti Library: Android & iOS WhatsApp chat parsing, attachment pairing & 
   assert.equal(iosParsed.stats.attachmentItems, 1);
   assert.ok(iosParsed.items.some((x) => x.category === 'pdf' && x.entityType === 'attachment'));
 
-  // Drive matching: filename-only MUST be 'suggested' (never verified!); exact size upgrades to 'verified'
+  // Drive matching: filename-only AND filename+size MUST be 'suggested' (confirm); only cryptographic checksum is 'verified'
   const filenameOnly = BL.matchDriveFileToLibrary({ id: 'f1', name: 'AUD-20261210-WA0001.opus', size: 999999 }, [att]);
   assert.equal(filenameOnly.kind, 'suggested');
-  const exactMatch = BL.matchDriveFileToLibrary({ id: 'f2', name: 'AUD-20261210-WA0001.opus', size: 524288 }, [att]);
-  assert.equal(exactMatch.kind, 'verified');
+  assert.equal(filenameOnly.reason, 'filename-only');
+  const sizeMatchOnly = BL.matchDriveFileToLibrary({ id: 'f2', name: 'AUD-20261210-WA0001.opus', size: 524288 }, [att]);
+  assert.equal(sizeMatchOnly.kind, 'suggested');
+  assert.equal(sizeMatchOnly.reason, 'filename+size');
+  const attWithHash = Object.assign({}, att, { meta: Object.assign({}, att.meta, { contentHash: 'abc123deadbeef' }) });
+  const hashMatch = BL.matchDriveFileToLibrary({ id: 'f3', name: 'AUD-20261210-WA0001.opus', size: 524288, md5Checksum: 'abc123deadbeef' }, [attWithHash]);
+  assert.equal(hashMatch.kind, 'verified');
+  assert.equal(hashMatch.reason, 'checksum');
 
   // Study relevance & Obsidian export
   const bgRel = BL.relatedToBook(parsed.items, { id: 'bg', title: 'Bhagavad-gita As It Is', short: 'BG' });
@@ -896,5 +902,326 @@ test('Bhakti Library Classifier: never misclassifies system notices, disappearin
   assert.equal(onlyAttachments.length, 2);
   assert.ok(onlyAttachments.every((x) => x.entityType === 'attachment'));
 });
+
+/* ---------- Real-Device Stabilization & Workflow Polish Regression Suite ---------- */
+test('Share Target Cleanup: strips WhatsApp boilerplate & contact links while preserving captions, URLs & media types', () => {
+  const imgClean = BL.cleanSharedWhatsAppContent({
+    title: 'Shared via WhatsApp',
+    text: 'Forwarded\nBeautiful Sri Sri Radha Krishna darshan from BG 9.26\nhttps://wa.me/18065550199\nShared from WhatsApp',
+    url: 'https://wa.me/18065550199',
+    fileName: 'IMG-20261223-WA0000.jpg',
+    mimeType: 'image/jpeg',
+  });
+  assert.equal(imgClean.category, 'image');
+  assert.equal(imgClean.strippedBoilerplate, true);
+  assert.equal(imgClean.url, '');
+  assert.ok(imgClean.title.includes('Radha Krishna darshan'));
+  assert.ok(!/wa\.me|Forwarded|Shared via WhatsApp/i.test(imgClean.excerpt));
+  assert.ok(imgClean.scriptureRefs.includes('BG 9.26'));
+  assert.equal(imgClean.originalFileName, 'IMG-20261223-WA0000.jpg');
+
+  // Audio, video, PDF, text, and devotional URL shares
+  const audClean = BL.cleanSharedWhatsAppContent({ fileName: 'Morning_Kirtan.opus', mimeType: 'audio/ogg' });
+  assert.equal(audClean.category, 'audio');
+  const vidClean = BL.cleanSharedWhatsAppContent({ fileName: 'Gita_Class.mp4', mimeType: 'video/mp4' });
+  assert.equal(vidClean.category, 'video');
+  const pdfClean = BL.cleanSharedWhatsAppContent({ fileName: 'BG_Study_Guide.pdf', mimeType: 'application/pdf' });
+  assert.equal(pdfClean.category, 'pdf');
+  const urlClean = BL.cleanSharedWhatsAppContent({
+    text: 'Forwarded many times\nGreat lecture on humility https://vedabase.io/en/library/bg/13/8-12/',
+    url: 'https://vedabase.io/en/library/bg/13/8-12/',
+  });
+  assert.equal(urlClean.category, 'scripture');
+  assert.equal(urlClean.url, 'https://vedabase.io/en/library/bg/13/8-12/');
+  assert.ok(!/Forwarded many times/i.test(urlClean.excerpt));
+});
+
+test('Share Target Finalization: Drive upload -> persist verifiedDriveMeta -> Firestore failure -> restart recovery without re-upload -> inbox cleanup', async () => {
+  // Simulated IndexedDB pending share store (persists across simulated app restart!)
+  const pendingStore = new Map();
+  const savedDocs = new Map();
+  const rec0 = {
+    id: 'share_img_1',
+    createdAt: 1766500000000,
+    title: '',
+    text: 'Sunday Gita darshan',
+    url: '',
+    files: [{ name: 'IMG-20261223-WA0000.jpg', type: 'image/jpeg', size: 109329, blob: { size: 109329 } }],
+  };
+  pendingStore.set(rec0.id, rec0);
+
+  let uploadCalls = 0;
+  let firestoreShouldFail = true;
+  const rememberedFolder = { folderId: 'drv_bhakti_archive', name: 'Bhakti Archive' };
+
+  const putPending = async (r) => { pendingStore.set(r.id, JSON.parse(JSON.stringify(r))); };
+  const deletePending = async (id) => { pendingStore.delete(id); };
+  const saveLibraryItem = async (item) => {
+    if (firestoreShouldFail) throw new Error('Simulated Firestore offline / write failure');
+    savedDocs.set(item.fingerprint, item);
+    return item;
+  };
+  const uploadFile = async (opts) => {
+    uploadCalls++;
+    assert.equal(opts.parentFolderId, 'drv_bhakti_archive', 'Must upload into remembered Bhakti Archive folder');
+    return {
+      fileId: 'drv_verified_file_109329',
+      name: opts.name,
+      mimeType: opts.mimeType,
+      sizeBytes: 109329,
+      webViewLink: 'https://drive.google.com/file/d/drv_verified_file_109329/view',
+      verified: true,
+    };
+  };
+
+  // Attempt 1: Drive upload succeeds & verifies, then Firestore write FAILS!
+  await assert.rejects(() => BL.runShareFinalization({
+    rec: pendingStore.get('share_img_1'),
+    draft: { title: 'Sunday Gita Darshan', category: 'image', sourceType: 'whatsapp_gita_group', excerpt: 'Sunday Gita darshan' },
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    resolveFolder: async () => rememberedFolder,
+    uploadFile,
+    saveLibraryItem,
+  }), /Firestore/i);
+
+  assert.equal(uploadCalls, 1, 'Initial attempt uploads exactly once');
+  assert.equal(savedDocs.size, 0, 'Firestore did not commit yet');
+  assert.equal(pendingStore.has('share_img_1'), true, 'Temporary share MUST NOT be purged when Firestore fails');
+
+  // Verify verifiedDriveMeta + draft survived into persistent pendingStore (simulated app restart!)
+  const afterRestart = pendingStore.get('share_img_1');
+  assert.ok(afterRestart.verifiedDriveMeta && afterRestart.verifiedDriveMeta.fileId === 'drv_verified_file_109329');
+  assert.equal(afterRestart.stage, 'commit_failed');
+  assert.equal(afterRestart.draft.title, 'Sunday Gita Darshan');
+  assert.equal(afterRestart.draft.sourceType, 'whatsapp_gita_group');
+
+  // Attempt 2 (after restart): Firestore recovers -> MUST skip Drive upload & commit idempotently & clean up inbox!
+  firestoreShouldFail = false;
+  const res2 = await BL.runShareFinalization({
+    rec: afterRestart,
+    draft: afterRestart.draft,
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    resolveFolder: async () => rememberedFolder,
+    uploadFile,
+    saveLibraryItem,
+  });
+
+  assert.equal(res2.ok, true);
+  assert.equal(res2.uploaded, false, 'Retry MUST NOT re-upload an already-verified Drive file!');
+  assert.equal(uploadCalls, 1, 'Total Drive uploads across failure + restart retry must remain 1');
+  assert.equal(res2.cleanedUp, true);
+  assert.equal(pendingStore.has('share_img_1'), false, 'Pending share cleared ONLY after both Drive verification & Firestore commit');
+  assert.equal(savedDocs.size, 1);
+  const committed = [...savedDocs.values()][0];
+  assert.equal(committed.storageStatus, 'archived_verified');
+  assert.equal(BL.displayStorageStatus(committed).short, 'Verified in Drive ✓');
+
+  // Duplicate share referencing same Drive file produces IDENTICAL deterministic fingerprint (idempotent)
+  const dupRec = {
+    id: 'share_img_dup',
+    createdAt: 1766500001000,
+    files: [{ name: 'IMG-20261223-WA0000.jpg', type: 'image/jpeg', size: 109329, blob: { size: 109329 } }],
+  };
+  pendingStore.set(dupRec.id, dupRec);
+  const resDup = await BL.runShareFinalization({
+    rec: dupRec,
+    draft: { title: 'Sunday Gita Darshan', category: 'image', sourceType: 'whatsapp_gita_group', excerpt: '' },
+    mode: 'link_existing',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    pickExistingDriveFile: async () => ({
+      fileId: 'drv_verified_file_109329',
+      name: 'IMG-20261223-WA0000.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: 109329,
+      webViewLink: 'https://drive.google.com/file/d/drv_verified_file_109329/view',
+    }),
+    saveLibraryItem,
+  });
+  assert.equal(resDup.item.fingerprint, committed.fingerprint, 'Linking/re-sharing same Drive file is 100% idempotent');
+  assert.equal(savedDocs.size, 1, 'No duplicate library document created');
+  assert.equal(pendingStore.has('share_img_dup'), false);
+});
+
+test('Share Target Guardrails: canceled folder selection never saves to Drive root, interrupted upload & expired OAuth preserve draft & temp file', async () => {
+  const pendingStore = new Map();
+  let uploadCalls = 0;
+  const baseRec = {
+    id: 'share_guard_1',
+    createdAt: 1766500002000,
+    files: [{ name: 'Prabhupada_Notes.pdf', type: 'application/pdf', size: 50000, blob: { size: 50000 } }],
+  };
+  pendingStore.set(baseRec.id, baseRec);
+  const putPending = async (r) => { pendingStore.set(r.id, JSON.parse(JSON.stringify(r))); };
+  const deletePending = async (id) => { pendingStore.delete(id); };
+
+  // 1. Canceled folder selection MUST NOT silently upload to Drive root!
+  await assert.rejects(() => BL.runShareFinalization({
+    rec: pendingStore.get('share_guard_1'),
+    draft: { title: 'BG Notes PDF', category: 'pdf', sourceType: 'whatsapp_anjana', excerpt: 'From class' },
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    resolveFolder: async () => null,
+    uploadFile: async () => { uploadCalls++; return { verified: true, fileId: 'should_not_run' }; },
+    saveLibraryItem: async () => {},
+  }), (err) => err && err.code === 'FOLDER_SELECTION_CANCELED');
+  assert.equal(uploadCalls, 0, 'Canceled folder selection must NEVER trigger an upload to Drive root');
+  assert.equal(pendingStore.has('share_guard_1'), true);
+  assert.equal(pendingStore.get('share_guard_1').draft.title, 'BG Notes PDF');
+
+  // 2. Expired OAuth token preserves draft & pending file safely
+  await assert.rejects(() => BL.runShareFinalization({
+    rec: pendingStore.get('share_guard_1'),
+    draft: { title: 'BG Notes PDF', category: 'pdf', sourceType: 'whatsapp_anjana', excerpt: 'From class' },
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    resolveFolder: async () => {
+      const e = new Error('Google Drive session expired');
+      e.code = 'DRIVE_AUTH_EXPIRED';
+      throw e;
+    },
+    uploadFile: async () => { uploadCalls++; },
+    saveLibraryItem: async () => {},
+  }), (err) => err && err.code === 'DRIVE_AUTH_EXPIRED');
+  assert.equal(pendingStore.has('share_guard_1'), true);
+  assert.equal(pendingStore.get('share_guard_1').draft.sourceType, 'whatsapp_anjana');
+
+  // 3. Interrupted network upload preserves pending file safely
+  await assert.rejects(() => BL.runShareFinalization({
+    rec: pendingStore.get('share_guard_1'),
+    draft: { title: 'BG Notes PDF', category: 'pdf', sourceType: 'whatsapp_anjana', excerpt: 'From class' },
+    mode: 'upload',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    resolveFolder: async () => ({ folderId: 'drv_folder', name: 'Bhakti Archive' }),
+    uploadFile: async () => { throw new Error('Network connection lost at 45%'); },
+    saveLibraryItem: async () => {},
+  }), /Network connection lost/i);
+  assert.equal(pendingStore.has('share_guard_1'), true);
+  assert.equal(pendingStore.get('share_guard_1').verifiedDriveMeta, undefined);
+
+  // 4. Text / URL-only share commits as cloud_only (NOT Verified in Drive!) and cleans up inbox
+  const textRec = { id: 'share_text_1', createdAt: 1766500003000, text: 'https://vedabase.io/en/library/bg/2/47/', url: 'https://vedabase.io/en/library/bg/2/47/', files: [] };
+  pendingStore.set(textRec.id, textRec);
+  let savedText = null;
+  const textRes = await BL.runShareFinalization({
+    rec: textRec,
+    draft: { title: 'BG 2.47 Vedabase', category: 'scripture', sourceType: 'whatsapp_raj', excerpt: 'https://vedabase.io/en/library/bg/2/47/', url: 'https://vedabase.io/en/library/bg/2/47/' },
+    mode: 'metadata_only',
+    todayKey: '2026-12-31',
+    putPending,
+    deletePending,
+    saveLibraryItem: async (it) => { savedText = it; },
+  });
+  assert.equal(textRes.cleanedUp, true);
+  assert.equal(pendingStore.has('share_text_1'), false);
+  assert.equal(savedText.storageStatus, 'cloud_only');
+  assert.equal(BL.displayStorageStatus(savedText).short, 'External link');
+});
+
+test('Classification & Storage Status Accuracy: excludes jobs/search URLs and only labels real Drive files as Verified in Drive', () => {
+  const jobCls = BL.classifyMessage({
+    sender: 'Raj',
+    excerpt: 'Check out this open position hiring in Lubbock https://www.indeed.com/viewjob?jk=abc12345',
+  });
+  assert.equal(jobCls.autoSelect, false);
+  assert.equal(jobCls.lowValue, true);
+
+  const searchCls = BL.classifyMessage({
+    sender: 'Anjana',
+    excerpt: 'https://www.google.com/search?q=lubbock+weather+forecast',
+  });
+  assert.equal(searchCls.autoSelect, false);
+  assert.equal(searchCls.lowValue, true);
+
+  const genericLinkCls = BL.classifyMessage({
+    sender: 'Anjana',
+    excerpt: 'https://example.org/random-article-2026',
+  });
+  assert.equal(genericLinkCls.autoSelect, false, 'Generic non-devotional link must not auto-select');
+  assert.equal(genericLinkCls.confidence, 'review');
+
+  const devotionalLinkCls = BL.classifyMessage({
+    sender: 'Anjana',
+    excerpt: 'Great lecture on Bhagavad-gita surrender https://iskcondesiretree.com/audio/lecture.mp3',
+  });
+  assert.equal(devotionalLinkCls.autoSelect, true);
+  assert.equal(devotionalLinkCls.confidence, 'high');
+
+  // displayStorageStatus MUST NEVER show "Verified in Drive ✓" for plain links or text notes even on legacy archived_verified docs!
+  assert.equal(BL.displayStorageStatus({ url: 'https://vedabase.io/en/library/bg/2/47/', storageStatus: 'archived_verified', metaJson: '{}' }).short, 'External link');
+  assert.equal(BL.displayStorageStatus({ url: '', storageStatus: 'archived_verified', metaJson: '{}' }).short, 'Saved in Library');
+  assert.equal(BL.displayStorageStatus({ storageStatus: 'archive_entry', metaJson: JSON.stringify({ archive: { fileId: 'z1', entryPath: 'a.mp4' } }) }).short, 'Inside ZIP archive');
+  assert.equal(BL.displayStorageStatus({ storageStatus: 'upload_pending', metaJson: '{}' }).short, 'Upload pending');
+  assert.equal(BL.displayStorageStatus({ storageStatus: 'archived_verified', metaJson: JSON.stringify({ drive: { fileId: 'drv_123' } }) }).short, 'Verified in Drive ✓');
+});
+
+test('Backup v3 & Responsive Mobile Guardrails: includes Bhakti Library without duplicates, excludes local audio, centers dialogs & has zero native confirm() in library-ui.js', () => {
+  const st = SL.blankState('2026-12-31');
+  const lib = [
+    {
+      fingerprint: 'res_drive_1',
+      entityType: 'resource',
+      title: 'Sunday Gita Class Audio',
+      category: 'audio',
+      sourceType: 'drive',
+      storageStatus: 'archived_verified',
+      status: 'saved',
+      metaJson: JSON.stringify({ drive: { fileId: 'drv_1', webViewLink: 'https://drive.google.com/file/d/drv_1/view' } }),
+      createdAt: 1766000000000,
+    },
+    {
+      fingerprint: 'res_drive_2',
+      entityType: 'resource',
+      title: 'BG 18.66 Note',
+      category: 'scripture',
+      sourceType: 'manual',
+      storageStatus: 'cloud_only',
+      status: 'saved',
+      metaJson: '{}',
+      createdAt: 1766000001000,
+    },
+  ];
+  const backup = SC.buildVersionedBackup(st, lib);
+  assert.equal(backup.schemaVersion, 3);
+  assert.equal(backup.includesLocalAudio, false);
+  assert.equal(backup.bhaktiLibrary.length, 2);
+
+  // Preview against existing library containing res_drive_1 -> 1 new, 1 overlapping, 0 duplicates
+  const prev = SC.parseAndPreviewBackup(JSON.stringify(backup), st, [lib[0]]);
+  assert.equal(prev.ok, true);
+  assert.equal(prev.schemaVersion, 3);
+  assert.equal(prev.libraryCount, 2);
+  assert.equal(prev.newLibraryCount, 1);
+  assert.equal(prev.overlapLibraryCount, 1);
+  assert.equal(prev.bhaktiLibrary[0].createdAt, 1766000000000);
+
+  // Responsive mobile CSS & zero native confirm() in library-ui.js
+  const idxHtml = fs.readFileSync(path.join(ROOT, 'sadhana-japa/index.html'), 'utf8');
+  assert.ok(idxHtml.includes('max-width:calc(100vw - 24px)'), 'Dialogs must be constrained inside mobile viewport');
+  assert.ok(idxHtml.includes('@media (max-width:440px){dialog .grid2{grid-template-columns:1fr}}'), 'Dialog forms must stack vertically on narrow mobile screens');
+  assert.ok(idxHtml.includes('overflow-wrap:anywhere'), 'Long URLs and filenames must wrap without horizontal overflow');
+  assert.ok(idxHtml.includes('input[type=url]'), 'URL inputs must be styled cleanly');
+  assert.ok(idxHtml.includes('window.visualViewport'), 'Android soft keyboard resizing must adjust dialog height');
+  assert.ok(idxHtml.includes('driveArchiveFolder'), 'Remembered Drive archive folder must sync in profile prefs');
+
+  const libUiSrc = fs.readFileSync(path.join(ROOT, 'sadhana-japa/library-ui.js'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  assert.equal(/\bconfirm\s*\(/.test(libUiSrc), false, 'library-ui.js must use consistent in-app confirmation modals, never native confirm()');
+});
+
 
 

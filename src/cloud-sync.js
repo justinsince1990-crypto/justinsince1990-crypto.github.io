@@ -152,52 +152,95 @@ function getDriveToken() {
   return driveAuthState.token;
 }
 
+let driveAuthPromise = null;
+
 // Incremental, strictly per-file (drive.file) authorization tied to the EXACT same Google account
-async function requestDriveAccess() {
+async function requestDriveAccess(opts) {
+  const forceConsent = !!(opts && opts.forceConsent);
   const user = await ensureSignedIn();
   if (!user) return null;
-  const existing = getDriveToken();
-  if (existing) {
-    return { token: existing, email: driveAuthState.email || user.email || '', uid: user.uid };
+  if (!forceConsent) {
+    const existing = getDriveToken();
+    if (existing) {
+      return { token: existing, email: driveAuthState.email || user.email || '', uid: user.uid };
+    }
   }
-  const provider = new GoogleAuthProvider();
-  provider.addScope(DRIVE_FILE_SCOPE);
-  const customParams = { prompt: 'consent' };
-  if (user.email) customParams.login_hint = user.email;
-  provider.setCustomParameters(customParams);
-  try {
-    const res = await reauthenticateWithPopup(user, provider);
-    const cred = GoogleAuthProvider.credentialFromResult(res);
-    const token = cred && cred.accessToken ? cred.accessToken : '';
-    if (!token) {
-      throw new Error('Google Drive per-file authorization did not return an access token.');
+  // Prevent overlapping authentication dialogs in standalone PWA / rapid taps
+  if (driveAuthPromise) return driveAuthPromise;
+
+  driveAuthPromise = (async () => {
+    const provider = new GoogleAuthProvider();
+    provider.addScope(DRIVE_FILE_SCOPE);
+    const customParams = { include_granted_scopes: 'true' };
+    if (forceConsent) customParams.prompt = 'consent';
+    if (user.email) customParams.login_hint = user.email;
+    provider.setCustomParameters(customParams);
+
+    let timeoutId = null;
+    try {
+      const res = await Promise.race([
+        reauthenticateWithPopup(user, provider),
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => {
+            const te = new Error('Google sign-in timed out. Close any blank sign-in window and tap Retry — your pending share and edits are safely kept.');
+            te.code = 'DRIVE_AUTH_TIMEOUT';
+            reject(te);
+          }, 90000);
+        }),
+      ]);
+      const cred = GoogleAuthProvider.credentialFromResult(res);
+      const token = cred && cred.accessToken ? cred.accessToken : '';
+      if (!token) {
+        const ne = new Error('Google Drive per-file authorization did not return an access token. Tap Retry to grant Drive access.');
+        ne.code = 'DRIVE_AUTH_NO_TOKEN';
+        throw ne;
+      }
+      const signedEmail = (res.user && res.user.email) || user.email || '';
+      if (user.email && signedEmail && user.email.toLowerCase() !== signedEmail.toLowerCase()) {
+        clearDriveToken();
+        const mismatch = new Error(`Google Drive must use the same account as your Sadhana Japa profile (${user.email}).`);
+        mismatch.code = 'DRIVE_AUTH_MISMATCH';
+        throw mismatch;
+      }
+      driveAuthState = {
+        token,
+        expiresAt: Date.now() + 55 * 60 * 1000,
+        uid: user.uid,
+        email: signedEmail,
+      };
+      return { token, email: signedEmail, uid: user.uid };
+    } catch (err) {
+      const code = err && err.code ? String(err.code) : '';
+      if (code === 'auth/user-mismatch') {
+        clearDriveToken();
+        const mismatch = new Error(`Google Drive must use the same account as your Sadhana Japa profile (${user.email || 'signed-in account'}).`);
+        mismatch.code = 'DRIVE_AUTH_MISMATCH';
+        throw mismatch;
+      }
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        const ce = new Error('Google Drive sign-in was closed before finishing. Your pending share is safely kept — tap Retry when ready.');
+        ce.code = 'DRIVE_AUTH_CANCELED';
+        throw ce;
+      }
+      if (code === 'auth/popup-blocked') {
+        const be = new Error('The Google sign-in window was blocked by the browser. Allow popups or tap Retry — your pending share is safely kept.');
+        be.code = 'DRIVE_AUTH_BLOCKED';
+        be.needsStandaloneBrowser = isEmbedded();
+        be.standaloneUrl = getStandaloneUrl();
+        throw be;
+      }
+      const e = new Error(err && err.message ? err.message : 'Google Drive authorization failed');
+      e.code = code || 'DRIVE_AUTH_FAILED';
+      e.needsStandaloneBrowser = isEmbedded() || POPUP_FALLBACK_CODES.has(code);
+      e.standaloneUrl = getStandaloneUrl();
+      throw e;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      driveAuthPromise = null;
     }
-    const signedEmail = (res.user && res.user.email) || user.email || '';
-    if (user.email && signedEmail && user.email.toLowerCase() !== signedEmail.toLowerCase()) {
-      clearDriveToken();
-      throw new Error(`Please select your signed-in account (${user.email}) for Google Drive access.`);
-    }
-    driveAuthState = {
-      token,
-      expiresAt: Date.now() + 55 * 60 * 1000,
-      uid: user.uid,
-      email: signedEmail,
-    };
-    return { token, email: signedEmail, uid: user.uid };
-  } catch (err) {
-    const code = err && err.code ? String(err.code) : '';
-    if (code === 'auth/user-mismatch') {
-      clearDriveToken();
-      const mismatch = new Error(`Google Drive must use the same account as your Sadhana Japa profile (${user.email || 'signed-in account'}).`);
-      mismatch.code = code;
-      throw mismatch;
-    }
-    const e = new Error(err && err.message ? err.message : 'Google Drive authorization failed');
-    e.code = code;
-    e.needsStandaloneBrowser = isEmbedded() || POPUP_FALLBACK_CODES.has(code);
-    e.standaloneUrl = getStandaloneUrl();
-    throw e;
-  }
+  })();
+
+  return driveAuthPromise;
 }
 
 async function doSignOut() {
